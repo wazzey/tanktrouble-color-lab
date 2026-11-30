@@ -29,7 +29,7 @@ export const WHATS_NEW = [
   [
     22,
     "🖼",
-    "<b>Box pictures</b>: the coloured Aviators and Moustaches show whole on the shelf, and items that sit round the turret (Headphones, Hoodie Hoods, Agent Shades...) show on a tank instead of in pieces",
+    "<b>Box pictures</b>: the coloured Aviators and Moustaches show whole on the shelf, and items that sit round the turret (Headphones, Hoodie Hoods, Agent Shades...) show on a tank instead of in pieces. Items made from the game's own art (Beta Box, Hazmat suits, style boxes) now show front-on like the game's boxes, painted in their box's colours",
   ],
   [
     22,

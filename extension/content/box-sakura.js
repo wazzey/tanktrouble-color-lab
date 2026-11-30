@@ -3642,7 +3642,7 @@ export function restyleWings(wings, kind) {
   return o;
 }
 // The game's hazmat hood (turret79) in other styles: kind 'shadow' | 'cosmic'. Orange suit -> theme colours, goggles glow.
-export function restyleHazmat(img, kind, W = 640, H = 384) {
+export function restyleHazmat(img, kind, W = 640, H = 384, hose = false) {
   const c = document.createElement("canvas");
   c.width = W;
   c.height = H;
@@ -3667,8 +3667,8 @@ export function restyleHazmat(img, kind, W = 640, H = 384) {
       p = i / 4,
       x = p % W,
       y = Math.floor(p / W);
-    const orange = r0 > b0 + 50 && r0 > g0 + 15,
-      grey = Math.max(r0, g0, b0) - Math.min(r0, g0, b0) < 30 && l > 0.45;
+    const grey = Math.max(r0, g0, b0) - Math.min(r0, g0, b0) < 30 && l > 0.45,
+      orange = (r0 > b0 + 50 && r0 > g0 + 15) || (hose && grey); // (the hose's pale tube takes the suit's colour, it has no lenses)
     let r, gg, b;
     if (orange) {
       if (kind === "shadow") {

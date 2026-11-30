@@ -27,7 +27,7 @@ import {
 } from "../content/garage-folders.js";
 import { loadImg } from "../content/images.js";
 import { MAZE_TILE } from "../content/maze-patterns.js";
-import { BACKER_VARIANTS, EXT_ITEM, restyleAcc } from "../content/registries.js";
+import { EXT_ITEM, restyleAcc } from "../content/registries.js";
 import { ASSET_MAP, getAssetMap } from "./assets.js";
 import {
   CUSTOM_BOXES,
@@ -35,6 +35,7 @@ import {
   boxOfKey,
   boxShown,
   customItems,
+  drawsOwnShelf,
   garageArtReady,
   getCustomArt,
   isCustomKey,
@@ -767,7 +768,7 @@ async function garageReady(key, isPaint) {
   } else {
     await getTrophyArt([key]);
   }
-  garagePicFor(key);
+  await garagePicFor(key);
   artCacheSave(key);
   await breathe();
   return !!artOf(key); // false: couldn't be drawn, so it's left out rather than showing a stand-in
@@ -1163,9 +1164,10 @@ export function garagePicFor(key) {
   if (!frame) {
     return;
   }
-  if (!CUSTOM_ICONS[key] && (BACKER_VARIANTS[key] || /-a-front33$/.test(key))) {
-    redrawBacker(key);
-    return;
+  if (CUSTOM_ICONS[key] === undefined && drawsOwnShelf(key)) {
+    return redrawBacker(key)
+      .then(() => CUSTOM_ICONS[key] !== undefined && garagePicFor(key))
+      .catch(() => {});
   } // (their shelf picture is drawn with the item, and a picture restored from the saved copy has none yet)
   if (!CUSTOM_ICONS[key] && GX_ACC[key]) {
     const w = wornIcon(key, frame);

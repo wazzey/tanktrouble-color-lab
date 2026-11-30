@@ -212,6 +212,35 @@ export function customTitle(key) {
   const rest = key.slice(b.prefix.length);
   return b.name + " " + (GAME_NAMES[rest] || rest.replace(/^([a-z]+)(\d+)$/, "$1 #$2"));
 }
+// Items whose shelf picture is drawn along with them (the game's own shelf picture painted to match), so one whose
+// picture came back from the saved copy draws it again rather than showing the worn picture cropped
+export const drawsOwnShelf = (key) =>
+  BACKER_VARIANTS[key] !== undefined ||
+  /^(sh|gx|hv|hk|ho|op|cu)-a-|^(sh|gx)-haz(mat|hose)$/.test(key) ||
+  customBoxByPrefix(key) !== undefined;
+// A game item's own shelf picture (front-on, as the game's boxes show it) painted the way its worn picture was. It is
+// placed as if it were the worn picture, so a pattern comes out the size and place it has on the tank instead of
+// several times smaller across the small shelf picture. paint(picture, width, height) returns the painted copy
+function readShelfLike(icon, worn, paint) {
+  const iconWidth = icon.naturalWidth || icon.width,
+    iconHeight = icon.naturalHeight || icon.height,
+    shelf = cropCanvas(icon),
+    wornPart = cropCanvas(worn),
+    scale = Math.max(shelf.width, shelf.height) / Math.max(wornPart.width, wornPart.height),
+    room = Math.max(iconWidth, Math.round((worn.naturalWidth || worn.width) * scale)),
+    left = Math.max(0, Math.min(room - iconWidth, Math.round(wornPart.left * scale - shelf.left))),
+    top = Math.max(0, Math.round(wornPart.top * scale - shelf.top));
+  const c = document.createElement("canvas");
+  c.width = room;
+  c.height = Math.max(Math.round((worn.naturalHeight || worn.height) * scale), top + iconHeight);
+  c.getContext("2d").drawImage(icon, left, top);
+  const painted = paint(c, c.width, c.height),
+    out = document.createElement("canvas");
+  out.width = iconWidth;
+  out.height = iconHeight;
+  out.getContext("2d").drawImage(painted, left, top, iconWidth, iconHeight, 0, 0, iconWidth, iconHeight);
+  return out;
+}
 // recolours only a Backer item's green, keeping the item's own shading
 function drawBackerVariant(img, vr, tiles, patternScale, patternX = 0, patternY = 0) {
   const width = img.naturalWidth || img.width,
@@ -432,8 +461,11 @@ export function getCustomArt(key) {
 }
 // a Backer item's shelf picture is drawn from the game's own icon, which a saved picture doesn't carry
 export function redrawBacker(key) {
+  const art = CUSTOM_ART[key];
   delete CUSTOM_ART[key];
-  return drawCustomArt(key);
+  const drawing = drawCustomArt(key);
+  CUSTOM_ART[key] ??= art; // (the item stays usable while its picture is redrawn)
+  return drawing;
 }
 function drawCustomArt(key) {
   if (CUSTOM_ART[key]) {
@@ -606,17 +638,16 @@ function drawCustomArt(key) {
     customReq[key] = getAssetMap()
       .then(async (map) => {
         const u = map["acc640/" + item] || map["accessories/" + item],
-          img = u ? await loadImg(u) : null;
+          [img, ic] = await Promise.all([
+            u ? loadImg(u) : null,
+            map["accIcon/" + item] ? loadImg(map["accIcon/" + item]) : null,
+          ]);
         if (!img) {
           return null;
-        } // (its shelf picture is this one cropped, so the box shows exactly what the tank wears)
-        if (item === "front33" && map["accIcon/front33"]) {
-          const ic = await loadImg(map["accIcon/front33"]);
-          if (ic) {
-            CUSTOM_ICONS[key] = restyleAcc(ic, kind);
-          }
-        } // (upright on the shelf like the other Backer Treads, which fill the tank picture about as much as the shelf
-        // picture, so the pattern comes out the same size)
+        }
+        CUSTOM_ICONS[key] = ic
+          ? readShelfLike(ic, img, (pic, width, height) => restyleAcc(pic, kind, width, height))
+          : null;
         const c = restyleAcc(img, kind, 640, 384);
         CUSTOM_ART[key] = c;
         afterCustomArt(key);
@@ -662,6 +693,8 @@ function drawCustomArt(key) {
             shelf.left - (worn.left / wornScale) * shelfScale,
             shelf.top - (worn.top / wornScale) * shelfScale,
           );
+        } else {
+          CUSTOM_ICONS[key] = null;
         } // (its pattern at the size and place it has on the item worn, not spread over the whole shelf picture)
         CUSTOM_ART[key] = c;
         afterCustomArt(key);
@@ -1061,15 +1094,23 @@ function drawCustomArt(key) {
   }
   if (/^(gx|sh)-haz(mat|hose)$/.test(key)) {
     // the game's hazmat hood or its hose, restyled
-    const item = key.endsWith("hose") ? "barrel79" : "turret79";
+    const hose = key.endsWith("hose"),
+      item = hose ? "barrel79" : "turret79";
     customReq[key] = getAssetMap()
       .then(async (map) => {
         const u = map["acc640/" + item] || map["accessories/" + item],
-          img = u ? await loadImg(u) : null;
+          [img, ic] = await Promise.all([
+            u ? loadImg(u) : null,
+            map["accIcon/" + item] ? loadImg(map["accIcon/" + item]) : null,
+          ]),
+          kind = key.startsWith("sh-") ? "shadow" : "cosmic";
         if (!img) {
           return null;
-        } // (its shelf picture is this one cropped, like the restyled items)
-        const c = restyleHazmat(img, key.startsWith("sh-") ? "shadow" : "cosmic");
+        }
+        CUSTOM_ICONS[key] = ic
+          ? readShelfLike(ic, img, (pic, width, height) => restyleHazmat(pic, kind, width, height, hose))
+          : null;
+        const c = restyleHazmat(img, kind, 640, 384, hose);
         CUSTOM_ART[key] = c;
         afterCustomArt(key);
         return c;
@@ -1214,13 +1255,22 @@ function drawCustomArt(key) {
       if (!u) {
         return null;
       }
-      const img = await loadImg(u);
+      const [img, ic] = await Promise.all([
+        loadImg(u),
+        map["accIcon/" + item] ? loadImg(map["accIcon/" + item]) : null,
+      ]);
       if (!img) {
         return null;
-      } // (its shelf picture is this one cropped, so the box shows exactly what the tank wears)
-      if (item === "turret18") {
+      }
+      const paint = (pic, width, height) => {
+        if (box.style) {
+          return restyleAcc(pic, box.style, width, height);
+        }
+        if (item !== "turret18") {
+          return recolour(pic, box.pix === "bw" ? readBetaBwPixel(item) : spectralPixel);
+        }
         // the ghost was nearly invisible once recoloured: a glowing spectral blue instead, a little more solid
-        const ghost = recolour(img, (d, i) => {
+        const ghost = recolour(pic, (d, i) => {
           const l = (d[i] + d[i + 1] + d[i + 2]) / 765;
           d[i] = 60 + l * 150;
           d[i + 1] = 190 + l * 65;
@@ -1232,16 +1282,14 @@ function drawCustomArt(key) {
         gc.height = ghost.height;
         const gg = gc.getContext("2d");
         gg.shadowColor = "#7af0ff";
-        gg.shadowBlur = 16;
+        gg.shadowBlur = (16 * width) / 640;
         gg.drawImage(ghost, 0, 0);
         gg.shadowBlur = 0;
         gg.drawImage(ghost, 0, 0);
-        CUSTOM_ART[key] = gc;
-      } else {
-        CUSTOM_ART[key] = box.style
-          ? restyleAcc(img, box.style, 640, 384)
-          : recolour(img, box.pix === "bw" ? readBetaBwPixel(item) : spectralPixel);
-      }
+        return gc;
+      };
+      CUSTOM_ICONS[key] = ic ? readShelfLike(ic, img, paint) : null;
+      CUSTOM_ART[key] = paint(img, 640, 384);
       setTimeout(() => garageArtReady(key), 0);
       // tanks already drawn without it get redrawn now the art exists (none, usually: nothing drew it yet)
       if (swapAsked.has(key)) {
@@ -1356,13 +1404,7 @@ export function afterCustomArt(key) {
       }
     });
   }
-  if (
-    GX_ACC[key] &&
-    !BACKER_VARIANTS[key] &&
-    !/-a-front33$/.test(key) &&
-    !CUSTOM_ICONS[key] &&
-    !GARAGE_PICS["i:" + key]
-  ) {
+  if (GX_ACC[key] && !drawsOwnShelf(key) && !CUSTOM_ICONS[key] && !GARAGE_PICS["i:" + key]) {
     if (TANK_PARTS) {
       const w = wornIcon(key, CUSTOM_ART[key]);
       if (w) {

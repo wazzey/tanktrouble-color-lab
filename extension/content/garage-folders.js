@@ -124,7 +124,7 @@ TTOC_THEMES.forEach((t, i) => {
 });
 export const GARAGE_PICS = {}; // picture address marker → data URL for the garage loader
 // ART_REV changes only when Color Lab's pictures change (not on every update), so saved pictures survive updates
-export const ART_REV = "art-2026-11-30-v3"; // (shelf pictures match the item worn, patterns at the same size)
+export const ART_REV = "art-2026-11-30-v5"; // (shelf pictures front-on like the game's, painted to match the item worn)
 export const BOX_ART_REV = {
   agent: "pic-shelf-1",
   heaven: "pic-worn-1",
