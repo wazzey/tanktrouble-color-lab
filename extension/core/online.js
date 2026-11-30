@@ -14,8 +14,9 @@ let onlineData = null,
   onlineErr = false,
   onlineAll = false,
   onlinePick = null,
-  staffServer = [],
-  gmTag = () => "";
+  staffServer = [];
+export let BETA = false; // (this copy's beta access, from the server only while online: never saved)
+export let gmTag = () => ""; // (TankTrouble staff's tag next to a name, set up in startOnline)
 // TankTrouble staff (the game's GM level: 1-8 moderators, 9 developers): each player looked up once from TankTrouble itself
 // (never Color Lab's server), one at a time, and remembered for a day
 let STAFF = {};
@@ -23,7 +24,7 @@ const staffQ = [],
   staffNew = new Set();
 let staffBusy = false,
   staffSave = 0;
-function staffOf(pid) {
+export function staffOf(pid) {
   pid = String(pid);
   const e = STAFF[pid];
   if (e && Date.now() - e[2] < 86400000) {
@@ -138,6 +139,7 @@ export function readOnlineNames() {
 export async function onlineFetch() {
   const r = await shareCall({ op: "online" }).catch(() => null);
   onlineErr = !(r && r.ok && r.data);
+  BETA = !onlineErr && r.data.beta === true;
   if (!onlineErr) {
     onlineData = r.data;
     try {
@@ -233,7 +235,10 @@ export function onlineDraw() {
         : st(true) +
           n +
           " online" +
-          (people.some((p) => p.on && p.idle) ? " · " + people.filter((p) => p.on && p.idle).length + " idle" : "")) +
+          (people.some((p) => p.on && p.idle) ? " · " + people.filter((p) => p.on && p.idle).length + " idle" : "") +
+          (BETA
+            ? ' <span title="This copy has beta access: new boxes and features before everyone else" style="font:bold 10px Arial;padding:0 3px;border-radius:3px;color:#fff;background:#8a4fd6">🧪 BETA</span>'
+            : "")) +
     "</div>";
   if (!shut && people.length) {
     const show = people; // (names only, scrolling past ~10; click one for its tank)

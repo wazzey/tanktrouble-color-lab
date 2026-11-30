@@ -188,6 +188,8 @@ async function ensureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS events (at INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS events_at ON events (at)"), // the alerts check reads only the last 2 days, not the whole table
     env.DB.prepare("CREATE TABLE IF NOT EXISTS trusted (hash TEXT PRIMARY KEY)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS beta_players (pid TEXT PRIMARY KEY, at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS beta_copies (hash TEXT PRIMARY KEY, pid TEXT, at INTEGER NOT NULL)"), // (pid: the beta player who proved their account on it, or null when given by hand)
     env.DB.prepare("CREATE TABLE IF NOT EXISTS blocked (hash TEXT PRIMARY KEY, until INTEGER NOT NULL)"),
     env.DB.prepare(
       "CREATE TABLE IF NOT EXISTS quarantine (hash TEXT PRIMARY KEY, grp TEXT NOT NULL, why TEXT NOT NULL, at INTEGER NOT NULL)",
@@ -1118,6 +1120,24 @@ const isOwner = async (env, kh) => {
   } // (OWNER_COPY lists the owner's copies by their full 64-character id, comma-separated)
   return !!(await env.DB.prepare("SELECT 1 FROM trusted WHERE hash = ?").bind(kh).first());
 }; // (the owner's own copy only: inbox, alerts and the full online list)
+// Beta access for a copy: given by hand, or once a player on the beta list proves their account on it (then kept by the copy)
+async function readBeta(env, kh) {
+  if (await env.DB.prepare("SELECT 1 FROM beta_copies WHERE hash = ?").bind(kh).first()) {
+    return true;
+  }
+  const proved = await env.DB.prepare(
+    "SELECT v.pid FROM verified v JOIN beta_players b ON b.pid = v.pid WHERE v.keyhash = ? LIMIT 1",
+  )
+    .bind(kh)
+    .first();
+  if (!proved) {
+    return false;
+  }
+  await env.DB.prepare("INSERT OR IGNORE INTO beta_copies (hash, pid, at) VALUES (?, ?, ?)")
+    .bind(kh, proved.pid, Date.now())
+    .run();
+  return true;
+}
 async function sendFeedback(env, req, ctx) {
   if (!env.DISCORD_BOT_TOKEN || !env.REPORT_CHANNEL_ID) {
     return json({ error: "feedback isn't set up yet" }, 503);
@@ -3534,6 +3554,10 @@ async function adminApi(env, ctx, req, url) {
         "SELECT b.hash, b.at, COALESCE(b.kind, CASE WHEN EXISTS (SELECT 1 FROM presence p WHERE p.kh = b.hash) THEN 'copy' ELSE 'connection' END) AS kind, COALESCE(b.who, (SELECT group_concat(DISTINCT COALESCE(n.name, x.pid)) FROM (SELECT pid FROM verified WHERE keyhash = b.hash UNION SELECT pid FROM claims WHERE who = b.hash AND pid GLOB '[0-9]*' UNION SELECT pid FROM looks WHERE keyhash = b.hash) x LEFT JOIN names n ON n.pid = x.pid)) AS who FROM banned b ORDER BY b.at IS NULL, b.at DESC LIMIT 200",
       ),
       trusted: (await q("SELECT hash FROM trusted")).map((r) => r.hash),
+      beta: (await q("SELECT hash FROM beta_copies")).map((r) => r.hash),
+      betaPlayers: await q(
+        "SELECT b.pid, b.at, n.name, (SELECT COUNT(*) FROM beta_copies c WHERE c.pid = b.pid) AS copies FROM beta_players b LEFT JOIN names n ON n.pid = b.pid ORDER BY b.at DESC",
+      ),
       held: await q(
         "SELECT q.grp, MAX(q.why) AS why, MAX(q.at) AS at, (SELECT group_concat(COALESCE(n.name || CASE WHEN n.guest = 1 THEN ' (guest)' ELSE '' END, l.pid), ', ') FROM looks l LEFT JOIN names n ON n.pid = l.pid WHERE l.keyhash = q.grp) AS who FROM quarantine q GROUP BY q.grp ORDER BY at DESC",
       ),
@@ -3816,6 +3840,46 @@ async function adminApi(env, ctx, req, url) {
       await env.DB.prepare("INSERT OR IGNORE INTO trusted (hash) VALUES (?)").bind(hash).run();
     } else if (b.op === "untrust" && hash) {
       await env.DB.prepare("DELETE FROM trusted WHERE hash = ?").bind(hash).run();
+    } else if (b.op === "beta" && hash) {
+      await env.DB.prepare("INSERT OR IGNORE INTO beta_copies (hash, pid, at) VALUES (?, NULL, ?)")
+        .bind(hash, now)
+        .run();
+    } else if (b.op === "unbeta" && hash) {
+      await env.DB.prepare("DELETE FROM beta_copies WHERE hash = ?").bind(hash).run();
+    } else if (b.op === "betaadd") {
+      // a player by name (or player ID): their copies get beta access once they prove their account on one
+      const name = String(b.name || "")
+        .trim()
+        .slice(0, 40);
+      let found = pid ? await ttDetails(pid) : null;
+      if (!found && name) {
+        try {
+          const r = await fetch("https://tanktrouble.com/ajax/", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "User-Agent": "ttcl-share (Color Lab look server)" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              method: "tanktrouble.getPlayerDetailsByUsername",
+              id: 1,
+              params: [name],
+            }),
+          });
+          const j = await r.json();
+          found = (j && j.result && j.result.data) || null;
+        } catch {}
+      }
+      if (!found || !PID.test(String(found.playerId || ""))) {
+        return json({ error: "no TankTrouble player called " + (name || pid || "that") }, 404);
+      }
+      await rememberName(env, String(found.playerId), found);
+      await env.DB.prepare("INSERT OR IGNORE INTO beta_players (pid, at) VALUES (?, ?)")
+        .bind(String(found.playerId), now)
+        .run();
+    } else if (b.op === "betadel" && pid) {
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM beta_players WHERE pid = ?").bind(pid),
+        env.DB.prepare("DELETE FROM beta_copies WHERE pid = ?").bind(pid),
+      ]); // (the copies that got beta through this player lose it too; ones given by hand keep it)
     } else if (b.op === "bcast") {
       const body = String(b.body || "")
         .replace(/\r/g, "")
@@ -3960,6 +4024,7 @@ function bcPrev(){const P=$('bcPrev');if(!P)return;const t=$('bcT').value,b=$('b
 document.addEventListener('input',ev=>{if(ev.target.closest('#bcBox'))bcPrev();if(ev.target.id==='flt'){const q=ev.target.value.trim().toLowerCase();document.querySelectorAll('#out table tr').forEach(tr=>{if(tr.querySelector('th'))return;tr.style.display=!q||tr.textContent.toLowerCase().includes(q)?'':'none'})}});
 document.addEventListener('click',async ev=>{const c=ev.target.closest('#relPost');if(!c)return;if(!confirm('Post the newest release on the forum now (a ColorLab reply, and update the first post)?'))return;c.disabled=true;const say=t=>{$('msg').textContent=t;if($('relMsg'))$('relMsg').textContent=t};say('Posting...');let r;try{r=await api('/v1/admin/action',{method:'POST',body:JSON.stringify({op:'relpost'})})}catch(e){r={error:'no answer from the server'}}c.disabled=false;say(r.ok?('Done for '+r.tag+': check #logs and the thread'):('Not done: '+(r.error||'failed')))});
 document.addEventListener('click',async ev=>{const c=ev.target.closest('#bcGo,#bcClear');if(c){const body=c.id==='bcClear'?'':$('bcB').value;if(c.id==='bcGo'&&!body.trim()){$('msg').textContent='write a message first';return}const zip=!!($('bcZip')&&$('bcZip').checked);if(c.id==='bcGo'&&!confirm((zip?'Copies installed from GitHub only: ':'')+'Send this announcement to every Color Lab player now?'))return;if(c.id==='bcClear'&&!confirm('Stop showing the current announcement to players who open TankTrouble later? (It stays in their Announcements list.)'))return;const r=await api('/v1/admin/action',{method:'POST',body:JSON.stringify({op:'bcast',zipOnly:zip,title:$('bcT').value,body,link:$('bcL').value.trim(),ltext:$('bcLT').value,hours:$('bcH').value})});$('msg').textContent=r.ok?(body?'📢 Sent to everyone':'Stopped showing it'):(r.error||'failed');load()}});
+document.addEventListener('click',async ev=>{const a=ev.target.closest('#betaAdd');if(!a)return;const v=$('betaName').value.trim();if(!v)return;const r=await api('/v1/admin/action',{method:'POST',body:JSON.stringify(/^\\d{1,12}$/.test(v)?{op:'betaadd',pid:v}:{op:'betaadd',name:v})});$('msg').textContent=r.ok?v+' added to beta':(r.error||'failed');load()});
 document.addEventListener('click',async ev=>{const a=ev.target.closest('#annSave,#annClear');if(a){const text=a.id==='annClear'?'':$('ann').value;const r=await api('/v1/admin/action',{method:'POST',body:JSON.stringify({op:'announce',text})});$('msg').textContent=r.ok?(text?'message saved':'message cleared'):(r.error||'failed');load();return}});
 document.addEventListener('click',async ev=>{const b=ev.target.closest('button[data-op]');if(!b)return;const op=b.dataset.op,pid=b.dataset.pid||null,hash=b.dataset.hash||null;
  if(op==='who'){const r=await api('/v1/admin/name?pid='+pid);b.parentNode.textContent=r.name?(r.name+(r.guest?' (guest)':'')+(r.gone?' (gone now)':'')):'unknown (not saved before it was gone)';return}
@@ -3969,8 +4034,8 @@ const pr=d.presence||[],onl=pr.filter(p=>Date.now()-p.last<7*60000),off=pr.filte
 const ago=t=>{const m=Math.round((Date.now()-t)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' days ago'};
 const vnum=v=>String(v||'').split('.').map(x=>parseInt(x)||0),vold=(a,b)=>{a=vnum(a);b=vnum(b);for(let i=0;i<Math.max(a.length,b.length);i++){if((a[i]||0)!==(b[i]||0))return(a[i]||0)<(b[i]||0)}return false};
 const pstat=p=>(p.inv?'👻 ':'')+(p.inv?'<span class="dim">invisible</span> · ':'')+pstat0(p);const pstat0=p=>{const live=Date.now()-p.last<7*60000;if(d.minVersion&&p.ver&&p.ver!=='?'&&vold(p.ver,d.minVersion))return '<span class="bad">Too old: cannot connect, needs an update</span>';if(p.off)return '<span class="dim">Offline by choice since '+esc(when(p.offat))+'</span>';if(!live)return '<span class="dim">⚪ Offline (TankTrouble closed, or no contact)</span>';const w=p.wh==='game'?' · 🎮 in a game':p.wh==='queue'?' · ⏳ in a queue':p.wh==='lobby'?' · in the lobby':'';const sn=p.sat?' for '+ago(p.sat).replace(' ago',''):'';if(p.away)return '<span style="color:#7fb2ff">🔵 Away'+sn+'</span> <span class="dim">(lobby, tab in the background: offline for other players)</span>';if(p.idle)return '<span style="color:#f2c230">🟡 Idle'+sn+'</span><span class="dim">'+w+(p.sat&&Date.now()-p.sat>15*60000?' · offline for other players (idle 15+ min)':'')+'</span>';return '<span class="ok">🟢 Online</span><span class="dim">'+w+'</span>'};
-const prow=p=>'<tr><td><code>'+esc(p.kh.slice(0,10))+'</code>'+(p.mine?' <span class="dim">(yours)</span>':'')+'</td><td>v'+esc(p.ver)+'</td><td>'+(p.nowAs&&Date.now()-p.last<7*60000?'<b>'+esc(p.nowAs)+'</b>'+(p.srv?' <span class="dim">('+esc(p.srv)+')</span>':''):p.nowAs?'<span class="dim">last: '+esc(p.nowAs)+'</span>':'<span class="dim">-</span>')+'</td><td>'+(p.who?esc(p.who):'<span class="dim">none shared yet</span>'+(p.seenAs?'<br><span class="dim">seen playing as: </span>'+esc(p.seenAs):''))+'</td><td>'+pstat(p)+'</td><td class="dim">'+ago(p.last)+'<br>'+when(p.last)+'</td><td class="dim">'+when(p.first)+'</td><td>'+((d.trusted||[]).includes(p.kh)?'<span class="ok">yours</span> '+btn('untrust','Untrust',{hash:p.kh}):btn('trust','Make it yours',{hash:p.kh}))+'</td></tr>';
-const phead='<tr><th>Copy</th><th>Version</th><th>Playing as now</th><th>Accounts it shared</th><th>Status</th><th>Last seen</th><th>First seen</th><th>Owner</th></tr>';
+const prow=p=>'<tr><td><code>'+esc(p.kh.slice(0,10))+'</code>'+(p.mine?' <span class="dim">(yours)</span>':'')+((d.beta||[]).includes(p.kh)?' <b style="color:#c9a0ff">🧪 BETA</b>':'')+'</td><td>v'+esc(p.ver)+'</td><td>'+(p.nowAs&&Date.now()-p.last<7*60000?'<b>'+esc(p.nowAs)+'</b>'+(p.srv?' <span class="dim">('+esc(p.srv)+')</span>':''):p.nowAs?'<span class="dim">last: '+esc(p.nowAs)+'</span>':'<span class="dim">-</span>')+'</td><td>'+(p.who?esc(p.who):'<span class="dim">none shared yet</span>'+(p.seenAs?'<br><span class="dim">seen playing as: </span>'+esc(p.seenAs):''))+'</td><td>'+pstat(p)+'</td><td class="dim">'+ago(p.last)+'<br>'+when(p.last)+'</td><td class="dim">'+when(p.first)+'</td><td>'+((d.trusted||[]).includes(p.kh)?'<span class="ok">yours</span> '+btn('untrust','Untrust',{hash:p.kh}):btn('trust','Make it yours',{hash:p.kh}))+((d.beta||[]).includes(p.kh)?btn('unbeta','Take beta away',{hash:p.kh},1):btn('beta','🧪 Give beta',{hash:p.kh}))+'</td></tr>';
+const phead='<tr><th>Copy</th><th>Version</th><th>Playing as now</th><th>Accounts it shared</th><th>Status</th><th>Last seen</th><th>First seen</th><th>Owner / Beta</th></tr>';
 let h='<p>'+btn('testlog','Send a test to #logs',{})+' <span class="dim">(one quiet message and one that pings you)</span> &nbsp; <input id="flt" placeholder="Search the page (name, player ID, copy...)" style="width:300px;max-width:100%;background:#222;color:#eee;border:1px solid #555;border-radius:5px;padding:5px"></p>';
 const st=d.stats||{},tile=(n,l)=>'<div style="background:#181b22;border:1px solid #333;border-radius:8px;padding:8px 12px;min-width:120px"><div style="font-size:20px;font-weight:bold">'+n+'</div><div class="dim" style="font-size:12px">'+l+'</div></div>';
 h+='<h2>Overview</h2><div style="display:flex;flex-wrap:wrap;gap:8px;max-width:1100px">'+tile(st.copiesDay,'copies used today')+tile(st.copiesWeek,'copies this week')+tile(st.copiesMonth,'copies this month')+tile(st.newDay+' / '+st.newWeek,'new copies today / week')+tile(st.looksDay+' / '+st.looksWeek,'looks saved today / week')+tile(st.tanksShared,'tanks with a shared look')+tile(st.proven+' (+'+st.provenWeek+')','proven tanks (new this week)')+tile(st.msgsWeek,'messages this week')+tile(st.reportsWeek,'reports this week')+tile(st.banned,'bans')+'</div>';
@@ -3990,6 +4055,7 @@ h+='<h2>Latest look changes</h2><p class="dim">Newest first: when, which tank, w
 {const cnt=f=>onl.filter(f).length;h+='<div class="tiles" style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0">'+[['🟢 Online',cnt(p=>!p.away&&!p.idle&&!p.off)],['🎮 In a game',cnt(p=>p.wh==='game')],['⏳ In a queue',cnt(p=>p.wh==='queue')],['🟡 Idle',cnt(p=>p.idle&&!p.away)],['🔵 Away',cnt(p=>p.away)],['👻 Invisible',cnt(p=>p.inv)]].map(x=>'<div style="background:#1d2733;border:1px solid #2c3a4a;border-radius:8px;padding:6px 10px"><b style="font-size:18px">'+x[1]+'</b><br><span class="dim">'+x[0]+'</span></div>').join('')+'</div>';}
 h+='<h2>Online now ('+onl.length+')</h2><p class="dim">Copies of Color Lab with TankTrouble open in the last 7 minutes. Away = in the lobby with the tab in the background (other players see them as offline). Idle = no input for 5 minutes (still online for others). Last 30 days by version: '+(Object.keys(vers).map(v=>'v'+esc(v)+': '+vers[v]).join(' · ')||'none')+'</p><div class="wrap"><table>'+phead+onl.map(prow).join('')+'</table></div>';
 h+='<h2>Offline (last 30 days, '+off.length+')</h2><div class="wrap"><table>'+phead+off.map(prow).join('')+'</table></div>';
+{const bp=d.betaPlayers||[];h+='<h2>🧪 Beta players ('+bp.length+')</h2><p class="dim">Their copies get beta access once they prove their account on one, and keep it. Beta is only given while a copy is online. Removing a player takes it from the copies that got it through them. A copy can also be given beta by hand above.</p><p><input id="betaName" placeholder="TankTrouble name or player ID" style="width:260px;background:#222;color:#eee;border:1px solid #555;border-radius:5px;padding:5px"> <button id="betaAdd">Add to beta</button></p><div class="wrap"><table><tr><th>Name</th><th>Player ID</th><th>Beta copies</th><th>Added</th><th></th></tr>'+bp.map(r=>'<tr><td>'+(r.name?esc(r.name):'<span class="dim">unknown</span>')+'</td><td><code>'+esc(r.pid)+'</code></td><td>'+r.copies+'</td><td class="dim">'+when(r.at)+'</td><td>'+btn('betadel','Remove',{pid:r.pid},1)+'</td></tr>').join('')+'</table></div>';}
 h+='<h2>Latest events</h2><div class="wrap"><table>'+d.events.map(e=>'<tr><td class="dim">'+when(e.at)+'</td><td>'+esc(e.kind)+'</td><td>'+esc(e.detail)+'</td></tr>').join('')+'</table></div>';
 h+='<h2>Offensive messages today</h2><p class="dim">Copies whose messages were refused for swearing or slurs in the last day. After 3 they can&#39;t send messages until the next day; nothing else about them changes.</p><div class="wrap"><table><tr><th>Copy</th><th>Tries</th><th>Its tanks</th><th>Last</th><th></th></tr>'+(d.muted||[]).map(m=>'<tr><td><code>'+esc(m.hash.slice(0,12))+'</code></td><td>'+m.n+(m.n>=3?' <span class="dim">(stopped)</span>':'')+'</td><td>'+esc(m.who||'none')+'</td><td class="dim">'+when(m.at)+'</td><td>'+btn('unmute','Let them message again',{hash:m.hash})+'</td></tr>').join('')+'</table></div>';
 h+='<h2>On hold (check these)</h2><p class="dim">Copies the server stopped for going after other players&#39; tanks. They are cut off from the server (they can&#39;t see, save, prove or report anything) and their looks are hidden until you release or ban them.</p><div class="wrap"><table><tr><th>Copy</th><th>Why</th><th>Its tanks</th><th>When</th><th></th></tr>'+(d.held||[]).map(h=>'<tr><td><code>'+esc(h.grp.slice(0,12))+'</code></td><td>'+esc(h.why)+'</td><td>'+esc(h.who||'none')+'</td><td class="dim">'+when(h.at)+'</td><td>'+btn('release','Release',{hash:h.grp})+btn('banheld','Ban',{hash:h.grp},1)+'</td></tr>').join('')+'</table></div>';
@@ -5296,7 +5362,7 @@ export default {
         if (b && typeof b.key === "string" && KEY.test(b.key)) {
           const kh = await sha256(b.key);
           await touchPresence(env, kh, req);
-          return json(await publicOnline(env, now)); // (everyone sees the same list, the owner's copy included)
+          return json(Object.assign({}, await publicOnline(env, now), { beta: await readBeta(env, kh) })); // (everyone sees the same list, the owner's copy included, and only this copy's own beta access)
         }
       }
       return json(out);

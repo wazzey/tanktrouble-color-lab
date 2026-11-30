@@ -166,7 +166,7 @@ function populateAdmin() {
     return;
   }
   const keep = {};
-  for (const id of ["bcT", "bcB", "bcL", "bcLT", "bcH", "ann"]) {
+  for (const id of ["bcT", "bcB", "bcL", "bcLT", "bcH", "ann", "betaName"]) {
     if (D(id)) {
       keep[id] = D(id).value;
     }
@@ -299,8 +299,13 @@ function getPlayers(d) {
     trusted.includes(p.kh)
       ? '<span class="ok">yours</span> ' + btn({ op: "untrust", hash: p.kh }, "Untrust")
       : btn({ op: "trust", hash: p.kh }, "Make it yours");
+  const beta = d.beta || [];
   const row = (p) => [
-    "<code>" + esc(p.kh.slice(0, 10)) + "</code>" + (p.mine ? ' <span class="dim">(yours)</span>' : ""),
+    "<code>" +
+      esc(p.kh.slice(0, 10)) +
+      "</code>" +
+      (p.mine ? ' <span class="dim">(yours)</span>' : "") +
+      (beta.includes(p.kh) ? ' <b style="color:#c9a0ff">🧪 BETA</b>' : ""),
     "v" + esc(p.ver),
     p.nowAs
       ? live(p)
@@ -310,7 +315,11 @@ function getPlayers(d) {
     esc(p.who || p.seenAs || ""),
     getStatus(p) + (p.srv ? ' <span class="dim">' + esc(p.srv) + "</span>" : ""),
     '<span class="dim">' + ago(p.last) + "</span>",
-    own(p) + btn({ op: "ban", hash: p.kh }, "Ban", true),
+    own(p) +
+      (beta.includes(p.kh)
+        ? btn({ op: "unbeta", hash: p.kh }, "Take beta away", true)
+        : btn({ op: "beta", hash: p.kh }, "🧪 Give beta")) +
+      btn({ op: "ban", hash: p.kh }, "Ban", true),
   ];
   const users = (d.users141 && d.users141.list) || [];
   return (
@@ -331,6 +340,21 @@ function getPlayers(d) {
       pr.filter((p) => !live(p)).map(row),
       "None.",
       true,
+    ) +
+    "<h3>🧪 Beta players (" +
+    (d.betaPlayers || []).length +
+    ')</h3><p class="dim">Their copies get beta access once they prove their account on one, and keep it. Beta is only given while a copy is online. Removing a player takes it from the copies that got it through them.</p>' +
+    '<p><input id="betaName" placeholder="TankTrouble name or player ID"> <button data-a="betaadd">Add to beta</button></p>' +
+    table(
+      ["Name", "Player ID", "Beta copies", "Added", ""],
+      (d.betaPlayers || []).map((r) => [
+        r.name ? esc(r.name) : '<span class="dim">unknown</span>',
+        "<code>" + esc(r.pid) + "</code>",
+        esc(r.copies),
+        '<span class="dim">' + when(r.at) + "</span>",
+        btn({ op: "betadel", pid: r.pid }, "Remove", true),
+      ]),
+      "Nobody yet.",
     ) +
     "<h3>Accounts (" +
     users.length +
@@ -554,6 +578,17 @@ async function applyClick(e) {
         hours: D("bcH").value,
       },
       k === "bcstop" ? "Stopped showing it" : "📢 Sent to everyone",
+    );
+  }
+  if (k === "betaadd") {
+    const v = D("betaName").value.trim();
+    if (!v) {
+      admMsg = "Type a name or player ID first";
+      return populateAdmin();
+    }
+    return applyAction(
+      /^\d{1,12}$/.test(v) ? { op: "betaadd", pid: v } : { op: "betaadd", name: v },
+      v + " added to beta",
     );
   }
   if (k === "annsave" || k === "annclear") {

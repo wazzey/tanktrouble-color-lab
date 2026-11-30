@@ -3,6 +3,7 @@ import { breathe, garageFake, garageReal } from "../content/garage-folders.js";
 import { getCustomArt, isCustomKey } from "./custom-box-art.js";
 import { hasOverrides, sharedLook } from "./look-sharing.js";
 import { applyOverrides, goneAccountIds, guestIds, origFetch, seenAccountIds } from "./network.js";
+import { noteGameState } from "./game-queue.js";
 import { partyRoll } from "./random.js";
 import { PLAYER_COLOR_MAP, SETTINGS } from "./storage.js";
 import { onCollectibleTaken, onTankKilled } from "./trophy-counting.js";
@@ -324,6 +325,12 @@ export function startGameSocket() {
                 }
               } catch {}
             }
+          }
+          // DEV: the game's own state (type 26), for the queue box
+          if (DEV_BUILD && typeof ev.data === "string" && ev.data.startsWith('{"_typeId":26')) {
+            try {
+              noteGameState(JSON.parse(ev.data).gameState);
+            } catch {}
           }
           // Party mode: new colours as soon as a round ends (type 29), so they're ready before the next maze
           if (SETTINGS.party && SETTINGS.on && typeof ev.data === "string" && ev.data.startsWith('{"_typeId":29')) {

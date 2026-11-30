@@ -42,6 +42,7 @@ import { startCrashReports } from "./core/crash-reports.js";
 import { startCustomBoxArt } from "./core/custom-box-art.js";
 import { startDrawSwap } from "./core/draw-swap.js";
 import { startFeedback } from "./core/feedback.js";
+import { startGameQueue } from "./core/game-queue.js";
 import { startGameSocket } from "./core/game-socket.js";
 import { startGarage } from "./core/garage.js";
 import { startGarageSearch } from "./core/garage-search.js";
@@ -105,7 +106,7 @@ if (!window.__ttColorLab) {
     startAccountSync,
   ];
   if (DEV_BUILD) {
-    steps.push(startAdminPanel);
+    steps.push(startAdminPanel, startGameQueue);
   }
   for (const step of steps) {
     try {

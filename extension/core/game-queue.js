@@ -1,0 +1,172 @@
+import { GAME_STATE } from "./garage.js";
+import { loggedInIds } from "./game-socket.js";
+import { gmTag, staffOf } from "./online.js";
+import { SETTINGS, saveSettings } from "./storage.js";
+import { esc } from "./trophy-counting.js";
+
+// ---------- Who's in your online game (DEV build only) ----------
+// A box over the top right of the game while you're in an online game: how many are playing, the queue in the game's own order
+// (1st, 2nd...) and who's spectating, read from the game state the server sends (type 26)
+let gameState = null,
+  drag = null;
+
+export function noteGameState(state) {
+  gameState = state && Array.isArray(state.playerStates) ? state : null;
+}
+
+// the game's own wording: 1st, 2nd, 3rd, 4th... 11th, 12th, 13th
+function readOrdinal(n) {
+  const tens = n % 100,
+    ones = n % 10;
+  if (tens >= 11 && tens <= 13) {
+    return n + "th";
+  }
+  return n + (ones === 1 ? "st" : ones === 2 ? "nd" : ones === 3 ? "rd" : "th");
+}
+
+function populateQueue() {
+  const inGame = GAME_STATE && GAME_STATE.game && GAME_STATE.game.state && GAME_STATE.game.state.current === "Game",
+    canvas = document.querySelector("#game canvas");
+  if (!inGame) {
+    gameState = null;
+  } // (left the game: the next game sends its own)
+  let box = document.getElementById("ttclQueue");
+  if (!SETTINGS.on || !gameState || !canvas) {
+    if (box) {
+      box.remove();
+    }
+    return;
+  }
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "ttclQueue";
+    box.style.cssText =
+      "position:fixed;z-index:50;width:240px;box-sizing:border-box;border-radius:5px;border:1px solid rgba(103,146,166,.47);box-shadow:0 0 12px rgba(103,146,166,.25);background:linear-gradient(rgb(239,247,251),rgb(210,229,238));color:rgb(24,22,26);font:14px Arial;padding:6px 10px 9px;pointer-events:none";
+    document.body.appendChild(box);
+    box.onmousedown = (e) => {
+      if (e.button !== 0 || !e.target.closest("[data-k=tog]")) {
+        return;
+      }
+      const at = box.getBoundingClientRect();
+      drag = { sx: e.clientX, sy: e.clientY, ox: at.left, oy: at.top, moved: false };
+      e.preventDefault();
+    };
+  }
+  // where you dragged it, kept on screen, or else the top right of the game
+  if (SETTINGS.queuePos) {
+    box.style.left = Math.round(Math.max(0, Math.min(innerWidth - box.offsetWidth, SETTINGS.queuePos.x))) + "px";
+    box.style.top = Math.round(Math.max(0, Math.min(innerHeight - box.offsetHeight, SETTINGS.queuePos.y))) + "px";
+  } else {
+    const r = canvas.getBoundingClientRect();
+    box.style.left = Math.round(r.right - 240 - 12) + "px";
+    box.style.top = Math.round(r.top + 44) + "px";
+  }
+  const mine = new Set(loggedInIds().map(String)),
+    shut = SETTINGS.queueShut === true,
+    states = gameState.playerStates,
+    playing = states.filter((p) => !p.queued),
+    queued = states.filter((p) => p.queued).sort((a, b) => a.enqueueTime - b.enqueueTime),
+    watching = Array.isArray(gameState.spectatorIds) ? gameState.spectatorIds : [];
+  const OUT = "color:#fff;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 0 3px #000";
+  const row = (pid, tag) => {
+    const id = String(pid),
+      e = staffOf(id),
+      name = (e && e[1]) || "Player " + id;
+    return (
+      '<div style="display:flex;align-items:center;gap:5px;padding:1px 0">' +
+      (tag
+        ? '<span style="flex:none;min-width:30px;font:13px TankTrouble,Arial;color:rgb(66,93,106)">' + tag + "</span>"
+        : "") +
+      '<span title="' +
+      esc(name) +
+      '" style="min-width:0;flex:0 1 auto;font:13px TankTrouble,Arial;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' +
+      OUT +
+      '">' +
+      esc(name) +
+      "</span>" +
+      (mine.has(id) ? '<span style="flex:none;font:bold 11px Arial;color:#2f7fd6">YOU</span>' : "") +
+      gmTag(id) +
+      "</div>"
+    );
+  };
+  const section = (label, rows) =>
+    '<div style="margin-top:6px;border-top:1px solid rgba(103,146,166,.35);padding-top:4px">' +
+    '<div style="font:14px TankTrouble,Arial;color:rgb(66,93,106);margin-bottom:2px">' +
+    label +
+    "</div>" +
+    '<div data-k="list" style="max-height:180px;overflow-y:auto;pointer-events:auto;padding-right:3px;scrollbar-width:thin;scrollbar-color:rgba(103,146,166,.6) transparent">' +
+    rows +
+    "</div></div>"; // (a full game's lists scroll instead of growing past the screen)
+  const count = (n, label) =>
+    '<div style="flex:1;text-align:center"><div style="font:20px TankTrouble,Arial;' +
+    OUT +
+    '">' +
+    n +
+    '</div><div style="font:bold 10px Arial;color:rgb(66,93,106)">' +
+    label +
+    "</div></div>";
+  let h =
+    '<div data-k="tog" style="pointer-events:auto;cursor:move;user-select:none;font:17px TankTrouble,Arial;color:rgb(66,93,106);text-align:center;padding:2px 0 4px" title="Drag to move, click to show or hide the players">Queue <span style="display:inline-block;width:0;height:0;border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:8px solid currentColor;margin-left:3px;vertical-align:1px;transform:rotate(' +
+    (shut ? 0 : 90) +
+    'deg)"></span></div>' +
+    '<div style="display:flex">' +
+    count(playing.length + "/" + (gameState.maxActivePlayerCount || playing.length), "PLAYING") +
+    count(queued.length, "IN QUEUE") +
+    count(watching.length, "WATCHING") +
+    "</div>";
+  if (!shut) {
+    if (queued.length) {
+      h += section("In queue", queued.map((p, i) => row(p.playerId, readOrdinal(i + 1))).join(""));
+    }
+    if (watching.length) {
+      h += section("Spectating", watching.map((pid) => row(pid, "")).join(""));
+    }
+    if (gameState.inactiveConnectionCount) {
+      h +=
+        '<div style="font:11px Arial;color:rgb(66,93,106);margin-top:5px" title="The game counts as full at 10">' +
+        gameState.inactiveConnectionCount +
+        " inactive connections</div>";
+    }
+  }
+  if (box.__h !== h) {
+    const scrolled = [...box.querySelectorAll("[data-k=list]")].map((list) => list.scrollTop);
+    box.__h = h;
+    box.innerHTML = h;
+    box.querySelectorAll("[data-k=list]").forEach((list, i) => {
+      list.scrollTop = scrolled[i] || 0;
+    }); // (a list keeps its place when someone joins or leaves)
+  }
+}
+
+export function startGameQueue() {
+  window.addEventListener("mousemove", (e) => {
+    if (!drag) {
+      return;
+    }
+    const dx = e.clientX - drag.sx,
+      dy = e.clientY - drag.sy;
+    if (Math.abs(dx) + Math.abs(dy) > 3) {
+      drag.moved = true;
+    }
+    if (drag.moved) {
+      SETTINGS.queuePos = { x: drag.ox + dx, y: drag.oy + dy };
+      populateQueue();
+    }
+  });
+  window.addEventListener("mouseup", () => {
+    if (!drag) {
+      return;
+    }
+    if (!drag.moved) {
+      SETTINGS.queueShut = !SETTINGS.queueShut;
+    } // (a click without moving opens or closes it)
+    drag = null;
+    saveSettings();
+    populateQueue();
+  });
+  setInterval(() => {
+    try {
+      populateQueue();
+    } catch {}
+  }, 1000);
+}
