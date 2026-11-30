@@ -5,10 +5,9 @@ import { SETTINGS, saveSettings } from "./storage.js";
 import { esc } from "./trophy-counting.js";
 
 // ---------- Who's in your online game (DEV build only) ----------
-// A box over the top right of the game while you're in an online game: how many are playing, the queue in the game's own order
+// A box beside the game while you're in an online game: how many are playing, the queue in the game's own order
 // (1st, 2nd...) and who's spectating, read from the game state the server sends (type 26)
-let gameState = null,
-  drag = null;
+let gameState = null;
 
 export function noteGameState(state) {
   gameState = state && Array.isArray(state.playerStates) ? state : null;
@@ -43,23 +42,23 @@ function populateQueue() {
     box.style.cssText =
       "position:fixed;z-index:50;width:240px;box-sizing:border-box;border-radius:5px;border:1px solid rgba(103,146,166,.47);box-shadow:0 0 12px rgba(103,146,166,.25);background:linear-gradient(rgb(239,247,251),rgb(210,229,238));color:rgb(24,22,26);font:14px Arial;padding:6px 10px 9px;pointer-events:none";
     document.body.appendChild(box);
-    box.onmousedown = (e) => {
-      if (e.button !== 0 || !e.target.closest("[data-k=tog]")) {
-        return;
+    box.onclick = (e) => {
+      if (e.target.closest("[data-k=tog]")) {
+        SETTINGS.queueShut = !SETTINGS.queueShut;
+        saveSettings();
+        populateQueue();
       }
-      const at = box.getBoundingClientRect();
-      drag = { sx: e.clientX, sy: e.clientY, ox: at.left, oy: at.top, moved: false };
-      e.preventDefault();
     };
   }
-  // where you dragged it, kept on screen, or else the top right of the game
-  if (SETTINGS.queuePos) {
-    box.style.left = Math.round(Math.max(0, Math.min(innerWidth - box.offsetWidth, SETTINGS.queuePos.x))) + "px";
-    box.style.top = Math.round(Math.max(0, Math.min(innerHeight - box.offsetHeight, SETTINGS.queuePos.y))) + "px";
+  // in the empty space right of the page (the advert's space) when there's room, otherwise under the right-hand column
+  const column = document.getElementById("tertiaryContent"),
+    at = (column || canvas).getBoundingClientRect();
+  if (innerWidth - at.right >= 240 + 24) {
+    box.style.left = Math.round(at.right + 12) + "px";
+    box.style.top = Math.round(at.top) + "px";
   } else {
-    const r = canvas.getBoundingClientRect();
-    box.style.left = Math.round(r.right - 240 - 12) + "px";
-    box.style.top = Math.round(r.top + 44) + "px";
+    box.style.left = Math.round(innerWidth - 240 - 10) + "px";
+    box.style.top = Math.round(at.bottom + 10) + "px";
   }
   const mine = new Set(loggedInIds().map(String)),
     shut = SETTINGS.queueShut === true,
@@ -106,7 +105,7 @@ function populateQueue() {
     label +
     "</div></div>";
   let h =
-    '<div data-k="tog" style="pointer-events:auto;cursor:move;user-select:none;font:17px TankTrouble,Arial;color:rgb(66,93,106);text-align:center;padding:2px 0 4px" title="Drag to move, click to show or hide the players">Queue <span style="display:inline-block;width:0;height:0;border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:8px solid currentColor;margin-left:3px;vertical-align:1px;transform:rotate(' +
+    '<div data-k="tog" style="pointer-events:auto;cursor:pointer;user-select:none;font:17px TankTrouble,Arial;color:rgb(66,93,106);text-align:center;padding:2px 0 4px" title="Show or hide the players">Queue <span style="display:inline-block;width:0;height:0;border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:8px solid currentColor;margin-left:3px;vertical-align:1px;transform:rotate(' +
     (shut ? 0 : 90) +
     'deg)"></span></div>' +
     '<div style="display:flex">' +
@@ -139,31 +138,6 @@ function populateQueue() {
 }
 
 export function startGameQueue() {
-  window.addEventListener("mousemove", (e) => {
-    if (!drag) {
-      return;
-    }
-    const dx = e.clientX - drag.sx,
-      dy = e.clientY - drag.sy;
-    if (Math.abs(dx) + Math.abs(dy) > 3) {
-      drag.moved = true;
-    }
-    if (drag.moved) {
-      SETTINGS.queuePos = { x: drag.ox + dx, y: drag.oy + dy };
-      populateQueue();
-    }
-  });
-  window.addEventListener("mouseup", () => {
-    if (!drag) {
-      return;
-    }
-    if (!drag.moved) {
-      SETTINGS.queueShut = !SETTINGS.queueShut;
-    } // (a click without moving opens or closes it)
-    drag = null;
-    saveSettings();
-    populateQueue();
-  });
   setInterval(() => {
     try {
       populateQueue();
