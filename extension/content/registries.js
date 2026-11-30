@@ -429,6 +429,12 @@ for (const kind in RESTYLE_KINDS) {
     };
   }
 }
+// the hazmat suit (hood and hose) in the other boxes' looks too (Shadow and Cosmic have their own, sh-hazmat and gx-hazmat)
+for (const kind of ["hv", "hk", "ho", "op", "cu"]) {
+  const [name, box] = kind === "cu" ? ["Cursed", "cursed"] : RESTYLE_KINDS[kind];
+  GX_ACC[kind + "-a-turret79"] = { slot: "turret", name: name + " Hazmat", box };
+  GX_ACC[kind + "-a-barrel79"] = { slot: "barrel", name: name + " Hazmat Hose", box };
+}
 // The green Backer items in other colours and a rainbow (the Backer box), and in pattern paints (each in the box its
 // paint is in). Only the item's green changes. key: { item, label, hue (null = grey), black, rainbow, paint }
 export const BACKER_VARIANTS = {};
@@ -615,6 +621,10 @@ export function restyleAcc(img, kind, W, H) {
         r = mix(6, 14, k);
         gg = mix(3, 8, k);
         b = mix(16, 30, k);
+      } else if (kind === "cu") {
+        r = mix(18, 40, k);
+        gg = mix(4, 10, k);
+        b = mix(22, 40, k);
       } else {
         r = mix(16, 30, k);
         gg = mix(8, 16, k);
@@ -649,6 +659,13 @@ export function restyleAcc(img, kind, W, H) {
       gg = mix(4, 74, t);
       b = mix(20, 214, t);
     } // dark violet
+    else if (kind === "cu") {
+      const t = Math.pow(l, 1.3),
+        vein = 0.5 + 0.5 * Math.sin(x / (11 * sx) + Math.sin(y / (17 * sx)) * 2.2);
+      r = mix(26, mix(150, 235, vein), t);
+      gg = mix(8, 30, t);
+      b = mix(46, mix(120, 70, vein), t);
+    } // sealed violet with crimson running through it
     else if (kind === "gx") {
       const n =
           0.5 + 0.25 * Math.sin(x / (14 * sx) + y / (25 * sx)) + 0.25 * Math.sin(x / (9 * sx) - y / (15 * sx) + 2),
@@ -690,9 +707,11 @@ export function restyleAcc(img, kind, W, H) {
           ? "rgba(0,255,65,.8)"
           : kind === "sh"
             ? "rgba(140,80,255,.85)"
-            : kind === "gx"
-              ? "rgba(120,170,255,.85)"
-              : "rgba(255,225,140,.9)";
+            : kind === "cu"
+              ? "rgba(220,30,60,.8)"
+              : kind === "gx"
+                ? "rgba(120,170,255,.85)"
+                : "rgba(255,225,140,.9)";
   og.shadowBlur = 9 * sx;
   og.drawImage(c, 0, 0);
   og.restore();

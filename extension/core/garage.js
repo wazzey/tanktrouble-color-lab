@@ -30,6 +30,7 @@ import {
 import {
   addGarageButton,
   buildGarageIndex,
+  garageIndexFor,
   renderGarageMaze,
   renderGarageSearch,
   syncGarageButton,
@@ -228,6 +229,7 @@ export function garageLocal(id, fn, create) {
 // Real/All button) and lets us hand it the retired box's art.
 export let phaserHooked = false,
   garageGame = null;
+let garageButtonT = 0;
 export function hookPhaser() {
   if (phaserHooked || !window.Phaser || !Phaser.Loader || !Phaser.Loader.prototype.spritesheet) {
     return;
@@ -265,6 +267,32 @@ export function hookPhaser() {
           if (stale.length) {
             refreshTanks(stale, true);
           }
+          // As its loading finishes the game works out every item's welding-spark points (a long freeze with Color
+          // Lab's ~400 items), but they are only needed for an item being put on, so they're worked out then instead
+          const ld = this.states && this.states.Load,
+            points = ld && ld.accessoryToWelderPoints;
+          if (points && points.__ttclLazy) {
+            points.__ttclLazy.ready = false;
+          } else if (points) {
+            const lazy = { ready: false },
+              game = this.game,
+              skip = [];
+            ld.accessoryToWelderPoints = new Proxy(points, {
+              get(made, item) {
+                if (item === "__ttclLazy") {
+                  return lazy;
+                }
+                if (typeof item !== "string" || item in made) {
+                  return made[item];
+                }
+                if (!lazy.ready) {
+                  return skip;
+                } // (the loading loop sees every item as done and moves on)
+                made[item] = readWelderPoints(game, item);
+                return made[item];
+              },
+            });
+          }
         }
         if (
           key === "Main" &&
@@ -273,7 +301,11 @@ export function hookPhaser() {
           this.game.parent.closest &&
           this.game.parent.closest(".garage")
         ) {
-          const st = this.states && this.states.Main;
+          const st = this.states && this.states.Main,
+            points = this.states && this.states.Load && this.states.Load.accessoryToWelderPoints;
+          if (points && points.__ttclLazy) {
+            points.__ttclLazy.ready = true;
+          }
           watchGarageMain(st);
           keepGarageTank(st);
         }
@@ -291,7 +323,12 @@ export function hookPhaser() {
     try {
       if (typeof key === "string" && /^box\d+$/.test(key)) {
         garageGame = this.game ? new WeakRef(this.game) : null; // weak: a closed garage can still be freed
-        setTimeout(addGarageButton, 0);
+        if (!garageButtonT) {
+          garageButtonT = setTimeout(() => {
+            garageButtonT = 0;
+            addGarageButton();
+          }, 0);
+        } // (one call for each burst of box pictures the garage loads, not one per box)
         if (key === "box15" && BOX15_IMG) {
           url = BOX15_IMG;
         }
@@ -354,9 +391,9 @@ export function onGarageTank() {
   }
   garageSel = id;
   garageWant = id;
-  if (garageContent[id]) {
+  if (garageContent[id] && garageContent[id] !== garageIndexFor) {
     buildGarageIndex(garageContent[id]);
-  }
+  } // (not again when the index was just built from this same content as it arrived)
   const b = document.querySelector(".garage form button.ttcl-garage");
   if (b) {
     syncGarageButton(b);
@@ -456,6 +493,30 @@ function applyPageOnCreate(st) {
     } catch {}
     return r;
   };
+}
+// An item's welding-spark points, as the game works them out: its picture on a 640 x 384 tank, sampled on a 10 px grid
+// with up to 10 px of jitter, keeping the samples that land on the item
+function readWelderPoints(game, key) {
+  if (!game || !game.cache || !game.cache.checkImageKey(key + "preprocess")) {
+    return undefined;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 384;
+  const g = canvas.getContext("2d", { willReadFrequently: true });
+  g.drawImage(game.cache.getImage(key + "preprocess"), 0, 0);
+  const alpha = g.getImageData(0, 0, 640, 384).data,
+    points = [];
+  for (let i = 0; i < 64; i++) {
+    for (let j = 0; j < 38; j++) {
+      const x = Math.floor((i + 0.5) * 10 + (Math.random() * 2 - 1) * 10),
+        y = Math.floor((j + 0.5) * 10 + (Math.random() * 2 - 1) * 10);
+      if (alpha[(y * 640 + x) * 4 + 3] > 0) {
+        points.push({ x: x / 640 - 0.5, y: y / 384 - 0.5 });
+      }
+    }
+  }
+  return points;
 }
 function watchGarageMain(st) {
   if (!st || st.__ttclWatched || typeof st._setBoxSelection !== "function") {

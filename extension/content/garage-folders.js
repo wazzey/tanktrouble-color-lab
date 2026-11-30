@@ -3,7 +3,7 @@ import { GX_PAINT } from "./colours.js";
 
 // ---------- Box folders in the garage ----------
 // The garage's shelf can be narrowed to one folder: Original (the game's own boxes) or Custom (Color Lab's), and inside
-// Custom a genre group (Achievements, Fantasy, Sci-Fi & Tech, Street & Style, Fun & Games, Nature). Chosen with the folder bar over the garage, with a Back button.
+// Custom a genre group (Achievements, Fantasy, Sci-Fi & Tech, Street & Style, Fun & Games, Beta Box, Nature). Chosen with the folder bar over the garage, with a Back button.
 // Only what the game is shown changes: the search still finds everything.
 export const BOX_GROUPS = [
   // by genre (paints and items together); a 'gear' group would only be for boxes that are accessories alone
@@ -29,7 +29,14 @@ export const BOX_GROUPS = [
     color: "#ff4f8a",
     boxes: ["racing", "graffiti", "agent", "wildwest", "eyewear", "streetwear", "backer"],
   },
-  { id: "fun", name: "Fun & Games", icon: "🎲", color: "#ff8a1f", boxes: ["arcade", "casino", "sweets", "betabw"] },
+  { id: "fun", name: "Fun & Games", icon: "🎲", color: "#ff8a1f", boxes: ["arcade", "casino", "sweets"] },
+  {
+    id: "beta",
+    name: "Beta Box",
+    icon: "🚧",
+    color: "#f0a020",
+    boxes: ["betabw", "betash", "betagx", "betahv", "betahk", "betaho", "betaop", "betacu"],
+  },
   { id: "nature", name: "Nature", icon: "🌴", color: "#2fb070", boxes: ["safari", "deepsea", "tropical"] },
   { id: "community", name: "Community", icon: "🧩", color: "#20b8a8", boxes: ["community"] },
   { id: "ttoc", name: "TTOC", icon: "🎖", color: "#d4a017", boxes: TTOC_THEMES.map((t) => t.id) },
@@ -104,15 +111,25 @@ export const CUSTOM_BOX_IDS = {
   community: 9070,
   glass: 9071,
   backer: 9072,
+  betash: 9073,
+  betagx: 9074,
+  betahv: 9075,
+  betahk: 9076,
+  betaho: 9077,
+  betaop: 9078,
+  betacu: 9079,
 };
 TTOC_THEMES.forEach((t, i) => {
   CUSTOM_BOX_IDS[t.id] = 9030 + i;
 });
 export const GARAGE_PICS = {}; // picture address marker → data URL for the garage loader
 // ART_REV changes only when Color Lab's pictures change (not on every update), so saved pictures survive updates
-export const ART_REV = "art-2026-11-21-v1"; // (Backer items drawn upright on the shelf)
+export const ART_REV = "art-2026-11-30-v3"; // (shelf pictures match the item worn, patterns at the same size)
 export const BOX_ART_REV = {
-  agent: "pic-items-3",
+  agent: "pic-shelf-1",
+  heaven: "pic-worn-1",
+  hacker: "pic-worn-1",
+  cursed: "pic-worn-1",
   ninja: "pic-items-3",
   graffiti: "pic-bandana-2",
   safari: "pic-hat-2",
@@ -122,15 +139,23 @@ export const BOX_ART_REV = {
   materials: "boxpic-2",
   glass: "cans-4",
   backer: "gold-2",
-  eyewear: "boxpic-4",
+  eyewear: "boxpic-5",
   wildwest: "pic-hat-4",
   tropical: "pic-hat-1",
-  hall: "pic-hat-1",
-  galaxy: "pic-hat-3",
-  holo: "boxpic-2",
+  hall: "pic-shelf-1",
+  galaxy: "pic-hat-4",
+  holo: "boxpic-3",
   arsenal: "boxpic-2",
-  streetwear: "pic-clean-1",
+  streetwear: "pic-shelf-1",
   betabw: "pic-plaster-1",
+  shadow: "pic-worn-1",
+  betash: "pic-worn-1",
+  betagx: "pic-worn-1",
+  betahv: "pic-worn-1",
+  betahk: "pic-worn-1",
+  betaho: "pic-worn-1",
+  betaop: "pic-worn-1",
+  betacu: "pic-worn-1",
 }; // box id -> version: bump one box's entry when only its pictures change (the rest stay saved)
 for (const t of TTOC_THEMES) {
   BOX_ART_REV[t.id] = "pic-emblem-2";

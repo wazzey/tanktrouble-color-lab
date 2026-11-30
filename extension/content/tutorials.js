@@ -2,10 +2,46 @@
 // New installs get the tutorial (garage or panel, then the other one if they want). People who already had Color Lab
 // only get "What's new" for the things added since the version they last saw. Progress is saved (tt_tutorial), and
 // the backup copy keeps it through a reinstall. The ? buttons in the panel and the garage replay any of it.
-export const TUT_VER = 21,
-  TUT_LABEL = "v1.5.0";
+export const TUT_VER = 22,
+  TUT_LABEL = "v1.5.1";
 export const WHATS_NEW = [
   // [version, emoji, text] - version 1: the first v2.6 notes, version 2: added since
+  [
+    22,
+    "⚡",
+    "<b>Lighter and faster</b>: switches, tabs and the ⚙ settings box open without the game stuttering, the garage no longer freezes as it finishes loading, and a Color Lab map and Laika's repainted dog are made before the round, so it starts without a hitch",
+  ],
+  [
+    22,
+    "✕",
+    "<b>Take off</b> (garage): lists the items your tank is wearing, each with its own button to take it off. Item effects stays for switching versions",
+  ],
+  [
+    22,
+    "🛞",
+    "<b>Backer Treads in a round</b>: the blocks move with your treads, and the Shadow, Cosmic and other style versions, Glass and Transparent show too",
+  ],
+  [
+    22,
+    "📦",
+    "<b>Treads</b> (garage): a new Boxes tab with the Backer box's colours, its rainbow and the style boxes' versions",
+  ],
+  [
+    22,
+    "🖼",
+    "<b>Box pictures</b>: the coloured Aviators and Moustaches show whole on the shelf, and items that sit round the turret (Headphones, Hoodie Hoods, Agent Shades...) show on a tank instead of in pieces",
+  ],
+  [
+    22,
+    "🚧",
+    "<b>Beta Box folder</b> (Custom): the Beta box in Shadow, Cosmic, Heavenly, Hacker, Holo, Opal Holo and Cursed, with Beta B&W",
+  ],
+  [
+    22,
+    "🧪",
+    "<b>Hazmat suits</b>: the Shadow and Cosmic Hazmat now come with their hose, there are Heavenly, Hacker, Holo, Opal Holo and Cursed suits, and Item effects switches the game's hazmat hood and hose between all of them",
+  ],
+  [22, "🚜", "<b>Garage popups</b> close when the garage does"],
   [21, "🫧", "<b>Glass box</b>: see-through Transparent and Glass paints, plus Blue, Green, Pink and Smoke Glass"],
   [
     21,

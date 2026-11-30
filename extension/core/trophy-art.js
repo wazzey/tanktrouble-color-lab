@@ -856,6 +856,8 @@ export function cropCanvas(src) {
   }
   o.width = x1 - x0 + 1;
   o.height = y1 - y0 + 1;
+  o.left = x0;
+  o.top = y0; // (where it was cut from)
   o.getContext("2d").drawImage(src, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
   return o;
 }

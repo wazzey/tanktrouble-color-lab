@@ -54,18 +54,22 @@ export function renderSettings() {
     r.innerHTML = '<span class="tog' + (on ? " on" : "") + '"></span><span><span></span><small></small></span>';
     r.children[1].children[0].textContent = title;
     r.children[1].children[1].textContent = sub;
-    r.onclick = fn;
+    r.onclick = () => fn(r);
     host.appendChild(r);
   };
   for (const id in SET_ITEMS) {
     const host = $(id);
     host.innerHTML = "";
     for (const [k, t, sub] of SET_ITEMS[id]) {
-      row(host, isShown(k), t, sub, () => {
+      row(host, isShown(k), t, sub, (r) => {
         SETTINGS.hide = Object.assign({}, SETTINGS.hide, { [k]: isShown(k) });
         saveSettings();
         applyShown();
-        renderSettings();
+        r.children[0].classList.toggle("on", isShown(k));
+        $("setPage").firstChild.children[0].classList.toggle(
+          "on",
+          SET_ITEMS.setPage.every(([key]) => !isShown(key)),
+        ); // (Lite mode, first in its list, is on when every page box is hidden)
       });
     }
   }
@@ -340,12 +344,15 @@ export function renderSettings() {
     }
     r.title = (on ? "On" : "Off") + " - click to switch " + (on ? "off" : "on");
     r.onclick = () => {
-      SETTINGS.boxOff = Object.assign({}, SETTINGS.boxOff, { [b.id]: on });
+      const wasOn = boxEnabled(b.id);
+      SETTINGS.boxOff = Object.assign({}, SETTINGS.boxOff, { [b.id]: wasOn });
       if (!SETTINGS.boxOff[b.id]) {
         delete SETTINGS.boxOff[b.id];
       }
       saveSettings();
-      renderSettings();
+      r.classList.toggle("off", wasOn);
+      r.children[0].classList.toggle("on", !wasOn);
+      r.title = (wasOn ? "Off" : "On") + " - click to switch " + (wasOn ? "on" : "off");
       try {
         renderSources();
         renderPalette();
@@ -355,7 +362,7 @@ export function renderSettings() {
         }
       } catch {}
       /* (an open garage reloads, so Find in garage has the box too) */ toast(
-        b.name + (on ? " off" : " on") + " (the garage shows it next time it opens)",
+        b.name + (wasOn ? " off" : " on") + " (the garage shows it next time it opens)",
       );
     };
     sb.appendChild(r);
@@ -438,6 +445,7 @@ export function applyShown() {
   vis(document.querySelector(".garage form .ttcl-gpower"), isShown("gpower"));
   vis(document.querySelector(".garage form .ttcl-greq"), isShown("greq"));
   vis(document.querySelector(".garage form .ttcl-gfx"), isShown("gfx"));
+  vis(document.querySelector(".garage form .ttcl-goff"), isShown("goff"));
   onlineDraw();
   try {
     renderGarageSearch();

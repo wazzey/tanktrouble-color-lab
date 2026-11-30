@@ -756,30 +756,46 @@ const GAME_RECOLOURS = {
   "ew-mask-purple": ["turret42", maskEyes(280)],
   "ew-mask-white": ["turret42", (h, s, l) => (s > 0.35 && h > 30 && h < 70 ? null : [0, 0, 0.62 + l * 0.38])],
 };
+// a game picture recoloured, at its own size (the item 640x384, its shelf picture 120x120)
+const readGameRecolour = (K, img, colour, width, height) => {
+  let left = width,
+    right = 0;
+  K.reskin(
+    img,
+    (d, i) => {
+      const x = (i / 4) % width;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+    },
+    width,
+    height,
+  );
+  return K.reskin(
+    img,
+    (d, i, h, s, l) => {
+      const along = right > left ? (((i / 4) % width) - left) / (right - left) : 0,
+        hsl = colour(h, s, l, along);
+      if (hsl) {
+        K.setRGB(d, i, K.hsl2rgb(...hsl));
+      }
+    },
+    width,
+    height,
+  );
+};
 for (const k in GAME_RECOLOURS) {
   const [from, colour] = GAME_RECOLOURS[k];
   EXT_ITEM[k] = {
-    uses: [from],
+    uses: [from, "icon:" + from],
     draw(g, K, P, A) {
       if (!A[from]) {
         return;
       }
-      let left = K.W,
-        right = 0;
-      K.reskin(A[from], (d, i) => {
-        const x = (i / 4) % K.W;
-        left = Math.min(left, x);
-        right = Math.max(right, x);
-      });
-      const c = K.reskin(A[from], (d, i, h, s, l) => {
-        const along = right > left ? (((i / 4) % K.W) - left) / (right - left) : 0,
-          hsl = colour(h, s, l, along);
-        if (hsl) {
-          K.setRGB(d, i, K.hsl2rgb(...hsl));
-        }
-      });
-      g.drawImage(c, 0, 0, 640, 384);
+      g.drawImage(readGameRecolour(K, A[from], colour, K.W, K.H), 0, 0, 640, 384);
     },
+    shelf(K, A) {
+      return A["icon:" + from] ? readGameRecolour(K, A["icon:" + from], colour, 120, 120) : null;
+    }, // (the game's own shelf picture recoloured, so the whole item shows and not only the side in front of the turret)
   };
 }
 // v1.0: items cut from wazzey's pictures of each item on the tank (lined up on the game's tank, like the ones above):

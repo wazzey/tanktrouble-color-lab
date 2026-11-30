@@ -7,7 +7,7 @@ import { drawItemArt } from "./community.js";
 import { loggedInIds, lookupById } from "./game-socket.js";
 import { garageRedraw } from "./garage-search.js";
 import { applyTryOn, shareCall, srvOn } from "./look-sharing.js";
-import { $, readPreviewLook, toast } from "./panel.js";
+import { $, readPreviewKey, readPreviewLook, toast } from "./panel.js";
 import { applyNow } from "./panel-actions.js";
 
 // ---------- Request an item: a player's own accessory picture, placed on their tank and sent to be added ----------
@@ -22,6 +22,7 @@ const REQ = {
   size: 1,
   turn: 0,
   look: null,
+  lookKey: "",
   busy: false,
   drafts: {}, // the other slots' pictures and placements: one draft per slot, tried on together, sent one at a time
   tryKeys: [],
@@ -142,8 +143,12 @@ export function renderRequestTab() {
       .catch(() => {});
   }
   applyRequestControls();
-  REQ.look = null;
-  drawRequestPreview();
+  const lookKey = readPreviewKey();
+  if (lookKey !== REQ.lookKey) {
+    REQ.lookKey = lookKey;
+    REQ.look = null;
+    drawRequestPreview();
+  } // (drawn again only when your look has changed since, because your own changes redraw it as you make them)
 }
 
 // ---------- How to make an item: a step by step guide that points at each part of the tab ----------

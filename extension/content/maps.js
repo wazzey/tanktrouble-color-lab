@@ -7,7 +7,7 @@ import { glFresh } from "./maze-patterns.js";
 // sheet at it, so everything in the round picks it up at once (only on your screen - the walls, crates and shots are
 // the game's own). Bullet skins give each bullet its tank's turret paint, outlined so it shows on any floor.
 export const MAP_THEMES = {}; // key -> { name, floor(g, i), space(g), wall(g), crate(g, glyph, n), bullet: [fill, outline], decor: [(g) => ...] }
-export const mapSheets = {}; // base uid|theme -> canvas
+export const mapSheets = {}; // the game sheet's address|theme -> canvas
 export const mapNoise = (x, y, s) => {
   const v = Math.sin(x * 12.9898 + y * 78.233 + s * 37.719) * 43758.5453;
   return v - Math.floor(v);

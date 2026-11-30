@@ -17,7 +17,7 @@ import {
   tintOf,
 } from "../content/maze-patterns.js";
 import { ASSET_MAP, getAssetMap } from "./assets.js";
-import { BACKER_VARIANTS } from "../content/registries.js";
+import { BACKER_VARIANTS, restyleAcc } from "../content/registries.js";
 import { getCustomArt, isCustomKey } from "./custom-box-art.js";
 import { lookupById } from "./game-socket.js";
 import { getOverride } from "./look-sharing.js";
@@ -351,26 +351,41 @@ function hookAimLines(game) {
 // across the treads, in turn for a two-tone, with the tank's own tread colour between them like the item
 // ("p:bks~p:pt-lava~0xc8a020~0x7a2ac8"), or null
 export function mazeBackerTreads(look) {
-  const worn = /^ttcl:(.+)$/.exec(String((look && look.acc && look.acc.front) || ""));
-  const variant = worn && isCustomKey(worn[1]) && BACKER_VARIANTS[worn[1]];
+  const front = String((look && look.acc && look.acc.front) || ""),
+    worn = /^ttcl:(.+)$/.exec(front),
+    fx = worn && /^(gls|trn)-[gc]-(.+)$/.exec(worn[1]),
+    key = fx ? fx[2] : worn ? worn[1] : front === "33" ? "front33" : null,
+    style = key && /^(sh|gx|hv|hk|ho|op)-a-front33$/.exec(key);
+  const variant =
+    key === "front33"
+      ? { item: "front33", avg: "0x24bc64" }
+      : style
+        ? { item: "front33", style: style[1] }
+        : key && isCustomKey(key) && BACKER_VARIANTS[key]; // (the game's own green ones, a style box's, or a Color Lab colour)
   if (!variant || variant.item !== "front33") {
     return null;
   } // (isCustomKey lists a player's own colours the first time they're met)
   const tone = (spec) =>
-    spec.rainbow
-      ? "p:45"
-      : spec.paint
-        ? "p:" + spec.paint.replace(/^gp/, "")
-        : spec.rgb
-          ? "0x" + spec.rgb.map((n) => n.toString(16).padStart(2, "0")).join("")
-          : spec.avg || null;
-  const sides = variant.two ? variant.two.map(tone) : [tone(variant), tone(variant)];
+    spec.style
+      ? "st:" + spec.style
+      : spec.rainbow
+        ? "p:45"
+        : spec.paint
+          ? "p:" + spec.paint.replace(/^gp/, "")
+          : spec.rgb
+            ? "0x" + spec.rgb.map((n) => n.toString(16).padStart(2, "0")).join("")
+            : spec.avg || null;
+  const sides = fx
+    ? [fx[1] === "gls" ? "p:pt-glass" : "p:pt-clear", fx[1] === "gls" ? "p:pt-glass" : "p:pt-clear"]
+    : variant.two
+      ? variant.two.map(tone)
+      : [tone(variant), tone(variant)]; // (Glass and Transparent treads get see-through blocks)
   const own = look.treads && (isPat(look.treads) || /^0x/i.test(look.treads)) ? look.treads : "-";
   return sides[0] && sides[1] ? "p:bks~" + sides.join("~") + "~" + own : null;
 }
 const backerStripes = {};
-// the blocks' picture, laid out like a paint (the tread takes a 70x228 strip of it): 12 blocks, the tread's own
-// colour or paint between them (dark when the look has none)
+// the tread under the blocks, laid out like a paint (the tread takes a 70x228 strip of it), in the tread's own colour or
+// paint (dark when the look has none). The blocks ride on the tread's shading (backerShadesFor) so they move with it
 function backerStripesFor(id) {
   if (backerStripes[id]) {
     return backerStripes[id];
@@ -378,6 +393,9 @@ function backerStripesFor(id) {
   const parts = id.split("~"),
     sides = [parts[1], parts[2]].concat(parts[3] !== "-" ? [parts[3]] : []),
     fills = sides.map((side) => {
+      if (side.startsWith("st:")) {
+        return backerStyleFill(side.slice(3));
+      }
       const source = isPat(side) ? patternSourceFor(side) : "#" + side.slice(2);
       if (!source || !source.tanks) {
         return source;
@@ -417,10 +435,122 @@ function backerStripesFor(id) {
     g.fillStyle = "#2b2b2b";
     g.fillRect(0, 0, 400, 240);
   }
-  for (let i = 0; i < 12; i++) {
-    paint(fills[i % 2], 0, Math.round(i * 19 + 3), 70, 13);
-  } // (blocks along a tread, like the item)
+  c.fills = fills;
   return (backerStripes[id] = c);
+}
+const backerStyles = {};
+// a style box's look (Shadow, Cosmic...) on the Backer Treads' green, laid out like a paint
+function backerStyleFill(kind) {
+  if (!backerStyles[kind]) {
+    const green = document.createElement("canvas");
+    green.width = 400;
+    green.height = 240;
+    const gg = green.getContext("2d");
+    gg.fillStyle = "#24bc64";
+    gg.fillRect(0, 0, 400, 240);
+    backerStyles[kind] = restyleAcc(green, kind, 400, 240);
+  }
+  return backerStyles[kind];
+}
+const backerShades = {};
+// The blocks, one per raised link of the game's tread (7 px long, 14 px apart on its 80 px frame), drawn on the tread's
+// shading, which the game moves on one of 12 steps per link as the tread turns. Two sets, so a two-tone tread keeps its
+// colours in order each time a link goes round
+function backerShadesFor(game, id) {
+  if (backerShades[id]) {
+    return backerShades[id];
+  }
+  const stripes = backerStripesFor(id),
+    base = game.cache.getBaseTexture("game"),
+    img = base && (base.__ttclMapOrig || base.source),
+    frames = game.cache.getFrameData("game"),
+    tread = frames && frames.getFrameByName("tread");
+  if (!stripes || !img || !tread) {
+    return null;
+  }
+  const sheet = document.createElement("canvas");
+  sheet.width = 24 * 12;
+  sheet.height = 80;
+  const texture = PIXI.BaseTexture.fromCanvas(sheet),
+    shades = [[], []];
+  for (let parity = 0; parity < 2; parity++) {
+    for (let step = 0; step < 12; step++) {
+      const shade = frames.getFrameByName("treadShade" + step),
+        top = 12 - (step * 14) / 12,
+        cell = document.createElement("canvas");
+      cell.width = 12;
+      cell.height = 80;
+      const cg = cell.getContext("2d"),
+        plain = document.createElement("canvas");
+      plain.width = 12;
+      plain.height = 80;
+      for (let link = -1; link < 6; link++) {
+        const fill = stripes.fills[(link + 2 + parity) % 2],
+          y = top + link * 14,
+          pg = plain.getContext("2d");
+        if (typeof fill === "string") {
+          pg.fillStyle = fill;
+          pg.fillRect(0, y, 12, 7);
+        } else if (!fill.shaded) {
+          pg.drawImage(fill, 0, (y * 228) / 80, 70, 20, 0, y, 12, 7);
+        }
+      }
+      cg.drawImage(plain, 0, 0);
+      cg.globalCompositeOperation = "multiply";
+      cg.drawImage(img, tread.x, tread.y, 12, 80, 0, 0, 12, 80); // the game's shading, as on a coloured tread
+      cg.globalCompositeOperation = "destination-in";
+      cg.drawImage(plain, 0, 0); // (only on the blocks, so the tread shows through between them)
+      cg.globalCompositeOperation = "source-over";
+      for (let link = -1; link < 6; link++) {
+        const fill = stripes.fills[(link + 2 + parity) % 2],
+          y = top + link * 14;
+        if (typeof fill !== "string" && fill.shaded) {
+          cg.drawImage(fill, 0, (y * 228) / 80, 70, 20, 0, y, 12, 7);
+        }
+      } // (the game's paints come shaded already)
+      cg.globalCompositeOperation = "destination-in";
+      cg.drawImage(img, tread.x, tread.y, 12, 80, 0, 0, 12, 80);
+      cg.globalCompositeOperation = "source-over";
+      cg.drawImage(img, shade.x, shade.y, 12, 80, 0, 0, 12, 80);
+      sheet.getContext("2d").drawImage(cell, (parity * 12 + step) * 12, 0);
+      shades[parity][step] = new PIXI.Texture(texture, new PIXI.Rectangle((parity * 12 + step) * 12, 0, 12, 80));
+    }
+  }
+  return (backerShades[id] = shades);
+}
+// The game sets a tread's shading frame by name every frame. While Backer Treads are worn, that name picks the matching
+// block picture instead, and a step that jumps round (11 to 0 or back) swaps the two-tone order
+function applyTreadShades(tank, shades) {
+  for (const shade of [tank.leftTreadShade, tank.rightTreadShade]) {
+    if (!shade) {
+      continue;
+    }
+    if (shades && shade.__ttclShades !== shades) {
+      shade.__ttclStep = shade.__ttclShades ? shade.__ttclStep : Number(String(shade.frameName).slice(10)) || 0;
+      shade.__ttclParity = 0;
+      shade.__ttclShades = shades;
+      Object.defineProperty(shade, "frameName", {
+        configurable: true,
+        get: () => "treadShade" + shade.__ttclStep,
+        set: (name) => {
+          const step = Number(String(name).slice(10)) || 0;
+          if (step === shade.__ttclStep) {
+            return;
+          }
+          if (Math.abs(step - shade.__ttclStep) > 6) {
+            shade.__ttclParity = 1 - shade.__ttclParity;
+          }
+          shade.__ttclStep = step;
+          shade.setTexture(shade.__ttclShades[shade.__ttclParity][step]);
+        },
+      });
+      shade.setTexture(shades[0][shade.__ttclStep]);
+    } else if (!shades && shade.__ttclShades) {
+      delete shade.frameName;
+      shade.__ttclShades = null;
+      shade.loadTexture("game", "treadShade" + shade.__ttclStep);
+    }
+  }
 }
 export function mazePatternTick() {
   const game = mazeGame && mazeGame.deref();
@@ -487,6 +617,12 @@ export function mazePatternTick() {
       mazeSet(t.turret, sheet && parts.turret ? sheet : null);
       mazeSet(t.leftTread, sheet && parts.treads ? sheet : null);
       mazeSet(t.rightTread, sheet && parts.treads ? sheet : null);
+      applyTreadShades(
+        t,
+        sheet && parts.treads && patId(parts.treads).startsWith("bks~")
+          ? backerShadesFor(game, patId(parts.treads))
+          : null,
+      );
     } catch {}
   }
 }

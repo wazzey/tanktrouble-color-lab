@@ -38,6 +38,7 @@ export const SET_ITEMS = {
     ["gpower", "⏻ On / off", ""],
     ...(DEV_BUILD ? [["greq", "🧩 Request an item", ""]] : []), // (item requests: not open to players yet)
     ["gfx", "✨ Item effects", ""],
+    ["goff", "✕ Take off", ""],
     ["gmz", "Pattern in-maze buttons", ""],
   ],
   setPage: [
@@ -86,6 +87,9 @@ export function bulletWarn(v) {
   }
   return "On a map whose floor is close to this colour, Color Lab adds an edge so your bullets can still be seen.";
 }
+const bulletIcons = {};
+const pageSwatches = {},
+  mapTiles = {};
 export function bulletIcon(v, size = 22) {
   // a small bullet picture for a choice: a colour, a paint, the game's black or a pair of colours
   if (!bulletMask) {
@@ -97,56 +101,66 @@ export function bulletIcon(v, size = 22) {
     g.arc(10, 10, 9.5, 0, 7);
     g.fill();
   }
-  const c = document.createElement("canvas");
-  c.width = c.height = 20;
-  const g = c.getContext("2d");
-  if (v === "normal") {
-    g.drawImage(bulletMask, 0, 0);
-    g.fillStyle = "rgba(255,255,255,.35)";
-    g.beginPath();
-    g.arc(8, 7.5, 1.8, 0, 7);
-    g.fill();
-  } else if (Array.isArray(v)) {
-    bulletArt(g, bulletMask, 20, 20, v[0], v[1]);
-  } else if (v === "turret") {
-    const f = document.createElement("canvas");
-    f.width = f.height = 20;
-    const fg = f.getContext("2d");
-    ["#e02020", "#2dff6e", "#1e5aff", "#fff200"].forEach((col, i) => {
-      fg.fillStyle = col;
-      fg.beginPath();
-      fg.moveTo(10, 10);
-      fg.arc(10, 10, 12, (i * Math.PI) / 2, ((i + 1) * Math.PI) / 2);
-      fg.fill();
-    });
-    bulletArt(g, bulletMask, 20, 20, f, "#111318");
-  } else {
-    let fill = toCss(v) || "#888";
-    if (isPat(v)) {
-      const t = patternSourceFor(v);
-      if (t && GX_PAINT[patId(v)]) {
-        const f = document.createElement("canvas");
-        f.width = f.height = 20;
-        f.getContext("2d").drawImage(
-          t,
-          (t.width || 400) * 0.35,
-          (t.height || 240) * 0.3,
-          (t.width || 400) * 0.3,
-          (t.height || 240) * 0.4,
-          0,
-          0,
-          20,
-          20,
-        );
-        fill = f;
+  const id = isPat(v) ? "" : String(v); // (a paint's picture can still be loading, so paints are drawn each time)
+  let c = id ? bulletIcons[id] : null;
+  if (!c) {
+    c = document.createElement("canvas");
+    c.width = c.height = 20;
+    const g = c.getContext("2d");
+    if (v === "normal") {
+      g.drawImage(bulletMask, 0, 0);
+      g.fillStyle = "rgba(255,255,255,.35)";
+      g.beginPath();
+      g.arc(8, 7.5, 1.8, 0, 7);
+      g.fill();
+    } else if (Array.isArray(v)) {
+      bulletArt(g, bulletMask, 20, 20, v[0], v[1]);
+    } else if (v === "turret") {
+      const f = document.createElement("canvas");
+      f.width = f.height = 20;
+      const fg = f.getContext("2d");
+      ["#e02020", "#2dff6e", "#1e5aff", "#fff200"].forEach((col, i) => {
+        fg.fillStyle = col;
+        fg.beginPath();
+        fg.moveTo(10, 10);
+        fg.arc(10, 10, 12, (i * Math.PI) / 2, ((i + 1) * Math.PI) / 2);
+        fg.fill();
+      });
+      bulletArt(g, bulletMask, 20, 20, f, "#111318");
+    } else {
+      let fill = toCss(v) || "#888";
+      if (isPat(v)) {
+        const t = patternSourceFor(v);
+        if (t && GX_PAINT[patId(v)]) {
+          const f = document.createElement("canvas");
+          f.width = f.height = 20;
+          f.getContext("2d").drawImage(
+            t,
+            (t.width || 400) * 0.35,
+            (t.height || 240) * 0.3,
+            (t.width || 400) * 0.3,
+            (t.height || 240) * 0.4,
+            0,
+            0,
+            20,
+            20,
+          );
+          fill = f;
+        }
       }
+      const n = parseInt((flatHex(v) || "0x888888").slice(2), 16),
+        lum = (0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255)) / 255;
+      bulletArt(g, bulletMask, 20, 20, fill, lum > 0.55 ? "#111318" : "#f4f4f2");
     }
-    const n = parseInt((flatHex(v) || "0x888888").slice(2), 16),
-      lum = (0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255)) / 255;
-    bulletArt(g, bulletMask, 20, 20, fill, lum > 0.55 ? "#111318" : "#f4f4f2");
+    if (id) {
+      bulletIcons[id] = c;
+    }
   }
-  c.style.width = c.style.height = size + "px";
-  return c;
+  const icon = document.createElement("canvas");
+  icon.width = icon.height = 20;
+  icon.getContext("2d").drawImage(c, 0, 0);
+  icon.style.width = icon.style.height = size + "px";
+  return icon;
 }
 const mapThumbs = {};
 export function mapThumb(key) {
@@ -261,7 +275,7 @@ export function renderMazeTab() {
   tg.onclick = () => {
     SETTINGS.mazePatterns = SETTINGS.mazePatterns === false;
     saveSettings();
-    renderMazeTab();
+    tg.children[0].classList.toggle("on", SETTINGS.mazePatterns);
     try {
       renderGarageMaze();
     } catch {}
@@ -283,7 +297,7 @@ export function renderMazeTab() {
     row.onclick = () => {
       SETTINGS[key] = SETTINGS[key] === false;
       saveSettings();
-      renderMazeTab();
+      row.children[0].classList.toggle("on", SETTINGS[key]);
       toast(title + " " + (SETTINGS[key] ? "on" : "off") + " (next round)");
     };
     st.appendChild(row);
@@ -338,7 +352,7 @@ export function renderMazeTab() {
     SETTINGS.laikaDog = !SETTINGS.laikaDog;
     saveSettings();
     laikaDog();
-    renderMazeTab();
+    dg.children[0].classList.toggle("on", SETTINGS.laikaDog);
   };
   st.appendChild(dg);
   // page theme: the TankTrouble page in a map's colours
@@ -424,6 +438,7 @@ export function renderMazeTab() {
         const grid = document.createElement("div");
         grid.style.cssText =
           "display:grid;grid-template-columns:repeat(auto-fill,minmax(38px,1fr));gap:4px;max-height:156px;overflow-y:auto;margin:4px 0 2px;padding:2px";
+        let picked = null;
         for (const k of [...sel.options].map((o) => o.value)) {
           let P = null;
           try {
@@ -432,8 +447,20 @@ export function renderMazeTab() {
           if (!P) {
             continue;
           }
-          const t = document.createElement("div"),
-            on = k === SETTINGS.pageFixed;
+          const on = k === SETTINGS.pageFixed,
+            kept = pageSwatches[k];
+          if (kept && kept.on === on && kept.P === P) {
+            if (on) {
+              picked = kept.t;
+            }
+            grid.appendChild(kept.t);
+            continue;
+          } // (kept from the last time the tab was drawn, so only the old and new picks change)
+          const t = document.createElement("div");
+          pageSwatches[k] = { on, P, t };
+          if (on) {
+            picked = t;
+          }
           t.title = pageThemeName(k);
           t.style.cssText =
             "height:30px;border-radius:5px;cursor:pointer;box-sizing:border-box;border:2px solid " +
@@ -455,13 +482,10 @@ export function renderMazeTab() {
           grid.appendChild(t);
         }
         sp.appendChild(grid);
-        if (grid.querySelector('[style*="#fff"]')) {
+        if (picked) {
           setTimeout(() => {
             try {
-              const s1 = grid.querySelector('[style*="solid #fff"]');
-              if (s1) {
-                grid.scrollTop = s1.offsetTop - grid.offsetTop - 40;
-              }
+              grid.scrollTop = picked.offsetTop - grid.offsetTop - 40;
             } catch {}
           }, 0);
         }
@@ -663,7 +687,13 @@ export function renderMazeTab() {
       inPool = (k) => !Array.isArray(SETTINGS.mapPool) || !SETTINGS.mapPool.length || SETTINGS.mapPool.includes(k);
     for (const k of mapsFavsFirst()) {
       const on = pick ? SETTINGS.mapFixed === k : inPool(k),
-        fav = (SETTINGS.mapFavs || []).includes(k);
+        fav = (SETTINGS.mapFavs || []).includes(k),
+        tileFor = [on, fav, pick, mapT(k).shade, SETTINGS.crateStyle].join("|"),
+        kept = mapTiles[k];
+      if (kept && kept.tileFor === tileFor) {
+        mt.appendChild(kept.b);
+        continue;
+      } // (kept from the last time the tab was drawn, so only the tiles whose state changed are made again)
       // the star in the corner adds the map to your favourites (★ maps come first); the rest of the tile picks it
       const icon = document.createElement("span"),
         star = document.createElement("span");
@@ -700,7 +730,7 @@ export function renderMazeTab() {
         };
         icon.appendChild(shade);
       } // (the map you picked: switch it between light and dark right there)
-      tile(
+      const b = tile(
         mt,
         icon,
         MAP_THEMES[k].name,
@@ -724,6 +754,7 @@ export function renderMazeTab() {
           renderMazeTab();
         },
       );
+      mapTiles[k] = { tileFor, b };
     }
     if (!pick) {
       const n = document.createElement("small");
@@ -788,7 +819,7 @@ export function renderMazeTab() {
     tb.onclick = () => {
       SETTINGS.theirBullets = SETTINGS.theirBullets === false;
       saveSettings();
-      renderMazeTab();
+      tb.children[0].classList.toggle("on", SETTINGS.theirBullets);
     };
     sb.appendChild(tb);
   }

@@ -116,9 +116,10 @@ const imgSave = (acc) => {
     } catch {}
   }, 1500);
 };
+let imgCss = "",
+  imgCssFor = null; // (the pictures' CSS and the accent it was built for; cleared when a new picture is ready)
 function pageImgCss(P) {
   // page pictures recoloured to the theme: the forum's blue page and back buttons, pins and liked thumbs, the header's big tabs
-  let css = `#header .tab.selected img.selected{filter:drop-shadow(0 0 5px ${P.accent})}`;
   const tail = "|" + P.accent;
   for (const im of document.querySelectorAll(
     'img[src*="/forum/back"],img[src*="/forum/page"],img[src*="/forum/pinned"],img[src*="/forum/likeSelected"],#header .tab img',
@@ -138,6 +139,7 @@ function pageImgCss(P) {
     i.onload = () => {
       try {
         IMG_MAP[id] = map(i).toDataURL("image/webp", 0.92);
+        imgCssFor = null;
         imgSave(P.accent);
       } catch {
         IMG_MAP[id] = 2;
@@ -153,15 +155,24 @@ function pageImgCss(P) {
     };
     i.src = u;
   }
-  for (const id in IMG_MAP) {
-    if (typeof IMG_MAP[id] === "string" && id.endsWith(tail)) {
-      css += `img[src="${id.slice(0, -tail.length)}"]{content:url("${IMG_MAP[id]}")}`;
-    }
-  } // (every one made so far, on the page or not: ready before the pictures appear)
-  return css;
+  if (imgCssFor !== tail) {
+    let css = `#header .tab.selected img.selected{filter:drop-shadow(0 0 5px ${P.accent})}`;
+    for (const id in IMG_MAP) {
+      if (typeof IMG_MAP[id] === "string" && id.endsWith(tail)) {
+        css += `img[src="${id.slice(0, -tail.length)}"]{content:url("${IMG_MAP[id]}")}`;
+      }
+    } // (every one made so far, on the page or not: ready before the pictures appear)
+    imgCss = css;
+    imgCssFor = tail;
+  }
+  return imgCss;
 }
 let pageReady = false,
   pageCssSaved = null; // (true once your settings have loaded; until then the last page theme is put up straight away, so pages don't flash unthemed)
+let pageCssShown = null; // (the page theme's CSS as last put up, so it isn't read back from the page each second)
+let pageCssFor = [],
+  pageBase = "",
+  pageCssBuilt = ""; // (the theme's CSS and what it was built from, so a second with nothing new builds nothing)
 export function pageTick() {
   if (!pageReady) {
     if (!storageLoaded) {
@@ -172,12 +183,17 @@ export function pageTick() {
   const key = pageKeyWanted(),
     P = key ? pagePal(key) : null,
     forum = /^\/forum/.test(location.pathname);
-  const base = P
-      ? pageCss(P.deco && perfOn() ? Object.assign({}, P, { deco: "" }) : P, true) + newsCss(P) + pageImgCss(P)
-      : "",
-    css = base + (P && forum ? forumCss(P) : ""); // (every page gets the whole theme; the forum setting only changes the posts)
+  const plain = P && P.deco && perfOn(),
+    img = P ? pageImgCss(P) : "",
+    forumPart = P && forum ? forumCss(P) : ""; // (every page gets the whole theme; the forum setting only changes the posts)
+  if (pageCssFor[0] !== P || pageCssFor[1] !== plain || pageCssFor[2] !== img || pageCssFor[3] !== forumPart) {
+    pageCssFor = [P, plain, img, forumPart];
+    pageBase = P ? pageCss(plain ? Object.assign({}, P, { deco: "" }) : P, true) + newsCss(P) + img : "";
+    pageCssBuilt = pageBase + forumPart;
+  }
+  const base = pageBase,
+    css = pageCssBuilt;
   if (pageCssSaved !== base) {
-    pageCssSaved = base;
     try {
       if (base) {
         localStorage.setItem("ttcl_page_css", base);
@@ -186,14 +202,16 @@ export function pageTick() {
       }
     } catch {}
   }
+  pageCssSaved = base; // (this copy from now on, even when only its text matched, since comparing a copy with itself is instant)
   if (css && !pageStyle) {
     pageStyle = document.createElement("style");
     pageStyle.id = "ttcl-page-theme";
     (document.head || document.documentElement).appendChild(pageStyle);
   }
-  if (pageStyle && pageStyle.textContent !== css) {
+  if (pageStyle && pageCssShown !== css) {
     pageStyle.textContent = css;
   }
+  pageCssShown = css;
   try {
     // the Color Lab panel (and the garage's Color Lab buttons) in the theme's accent; the panel stays dark, so its text stays readable
     let ps = root.getElementById("ttcl-panel-theme");
@@ -292,10 +310,12 @@ export function startPage() {
   } catch {} // (an older, bigger copy)
   try {
     const c = localStorage.getItem("ttcl_page_css");
+    pageCssSaved = c; // (so the first check doesn't write the same 200 KB straight back)
     if (c) {
       pageStyle = document.createElement("style");
       pageStyle.id = "ttcl-page-theme";
       pageStyle.textContent = c;
+      pageCssShown = c;
       (document.head || document.documentElement).appendChild(pageStyle);
     }
   } catch {}

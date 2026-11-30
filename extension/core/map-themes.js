@@ -1,4 +1,5 @@
 import { GX_PAINT, isPat, normHex, patId } from "../content/colours.js";
+import { loadImg } from "../content/images.js";
 import {
   BULLET_COLOR,
   BULLET_STYLE,
@@ -25,10 +26,12 @@ import {
 import { OBJ_CRATES } from "../content/maps-more.js";
 import { BULLET_MOTION, FACE_TRAVEL, glFresh } from "../content/maze-patterns.js";
 import { flatHex, toCss } from "../content/registries.js";
+import { getAssetMap } from "./assets.js";
 import { loggedInIds, lookupById } from "./game-socket.js";
 import { laikaSkinChanged } from "./laika-look.js";
 import { SHARED, VIEW_REAL, getOverride, shareSee } from "./look-sharing.js";
 import { forgetMazeTanks, mazeGame, mazePatternTick, patternSourceFor, perfOn } from "./maze.js";
+import { origFetch } from "./network.js";
 import { mapT, pageForMaze } from "./page.js";
 import { SETTINGS, saveSettings } from "./storage.js";
 
@@ -112,6 +115,7 @@ export function mapPickNext() {
   }
   if (mapNext === undefined) {
     mapNext = pickMapTheme();
+    readyMapSheet(mapNext).catch(() => {});
   }
   try {
     laikaSkinChanged();
@@ -160,7 +164,7 @@ function buildMapSheet(game, base, key) {
   }
   const shots = !!T.bullet && bulletMode() !== "normal",
     id =
-      (base.uid || 0) +
+      (src.src || base.uid || 0) +
       "|" +
       key +
       "|" +
@@ -435,6 +439,56 @@ function buildMapSheet(game, base, key) {
   } catch {}
   sheet.__style = shots ? BULLET_STYLE[key] || null : null;
   return (mapSheets[id] = sheet);
+}
+// The next round's maze picture, made ahead from the game's own sheet and its frame list (made as the round starts, it
+// held the start up), while the page loads and as each next map is picked. The round finds it by the sheet's address
+let gameSheet = null;
+export function preloadMapSheet() {
+  mapPickNext();
+  if (mapNext === undefined) {
+    readyMapSheet(pickMapTheme()).catch(() => {});
+  } // (a fixed map, or the page theme's)
+}
+async function readyMapSheet(key) {
+  if (!key) {
+    return;
+  }
+  if (!gameSheet) {
+    gameSheet = (async () => {
+      const map = await getAssetMap();
+      if (!map.gameSheetJson || !map.gameSheetPng) {
+        return null;
+      }
+      const [list, img] = await Promise.all([
+        origFetch(map.gameSheetJson).then((response) => (response.ok ? response.json() : null)),
+        loadImg(map.gameSheetPng),
+      ]);
+      if (!list || !Array.isArray(list.frames) || !img) {
+        return null;
+      }
+      const frames = list.frames.map((f) => ({
+          name: f.filename,
+          x: f.frame.x,
+          y: f.frame.y,
+          width: f.frame.w,
+          height: f.frame.h,
+          rotated: f.rotated,
+        })),
+        byName = new Map(frames.map((f) => [f.name, f])),
+        frameData = { getFrames: () => frames, getFrameByName: (name) => byName.get(name) || null };
+      return { game: { cache: { getFrameData: () => frameData } }, base: { source: img } };
+    })();
+  }
+  const sheet = await gameSheet;
+  if (!sheet) {
+    gameSheet = null;
+    return;
+  } // (tried again next time)
+  (window.requestIdleCallback || setTimeout)(() => {
+    try {
+      buildMapSheet(sheet.game, sheet.base, key);
+    } catch {}
+  });
 }
 export function applyMapTheme(game, key) {
   let base;

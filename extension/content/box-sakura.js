@@ -1892,7 +1892,7 @@ export async function boxEmblem(g, W, kind) {
 // Drawing kit for add-on items (640x384 tank picture; the tank faces right, dome centre ~(279,150), back ~x 120-220,
 // front plate ~x 330-420 / y 200-260, barrel tip ~x 520-600 / y 150-170). Every item gets a real shadow:
 //   lin(x0,y0,x1,y1,[[p,col],..]) gradient · shade(pathFn, dx, dy, a, blur) soft shadow of a path · foot(x,y,rx,ry) contact shadow on the dome
-//   drop(img, dx, dy, a, blur) soft shadow of a picture · reskin(img, fn(d,i,h,s,l)) recoloured copy of a game picture (640x384)
+//   drop(img, dx, dy, a, blur) soft shadow of a picture · reskin(img, fn(d,i,h,s,l), w, h) recoloured copy of a game picture (640x384 unless sized)
 //   put(img) draws a picture with its drop shadow · gloss(pathFn, a) top-left highlight inside a path · ink outline colour
 export function itemKit(g, P) {
   const W = 640,
@@ -1951,11 +1951,11 @@ export function itemKit(g, P) {
     g.drawImage(s, dx, dy);
     g.restore();
   };
-  const reskin = (img, fn) => {
+  const reskin = (img, fn, width = W, height = H) => {
     const c = document.createElement("canvas");
-    c.width = W;
-    c.height = H;
-    c.getContext("2d").drawImage(img, 0, 0, W, H);
+    c.width = width;
+    c.height = height;
+    c.getContext("2d").drawImage(img, 0, 0, width, height);
     return recolour2(c, fn);
   };
   const put = (img, dx = 4, dy = 7, a = 0.4, b = 4) => {

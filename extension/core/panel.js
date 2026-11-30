@@ -186,6 +186,8 @@ async function renderPreview() {
 }
 
 // The tank as the Paint tab shows it: its parts, paints and accessories, ready for drawTankIcon
+// What the preview look is made from, to tell whether it has changed since it was last drawn
+export const readPreviewKey = () => JSON.stringify([getForm(), resolved && resolved.data, formAcc]);
 export async function readPreviewLook(map) {
   const P = {};
   await Promise.all(

@@ -133,7 +133,11 @@ const backerTone = (side) =>
     ? { rgb: [0, 2, 4].map((n) => parseInt(side.slice(n, n + 2), 16)) }
     : (GX_PAINT[side] && !PAINT_FX[side]) || (/^gp\d+$/.test(side) && PATTERN_NAMES[side.slice(2)])
       ? { paint: side }
-      : null;
+      : /^st-(sh|gx|hv|hk|ho|op)$/.test(side)
+        ? { style: side.slice(3) }
+        : /^bk-[a-z]+$/.test(side) && BACKER_VARIANTS[side + "-front33"] && BACKER_VARIANTS[side + "-front33"].avg
+          ? Object.assign({}, BACKER_VARIANTS[side + "-front33"])
+          : null; // (st-sh: a style box's version, like Shadow; bk-red: one of the Backer box's colours)
 function readBackerTwo(key) {
   const one = /^bk-one-([a-z0-9-]+)-front33$/.exec(String(key));
   if (one) {
@@ -209,9 +213,10 @@ export function customTitle(key) {
   return b.name + " " + (GAME_NAMES[rest] || rest.replace(/^([a-z]+)(\d+)$/, "$1 #$2"));
 }
 // recolours only a Backer item's green, keeping the item's own shading
-function drawBackerVariant(img, vr, tiles) {
+function drawBackerVariant(img, vr, tiles, patternScale, patternX = 0, patternY = 0) {
   const width = img.naturalWidth || img.width,
     height = img.naturalHeight || img.height,
+    scale = patternScale || width / 1280,
     fills = {};
   for (const paint in tiles || {}) {
     const fc = document.createElement("canvas");
@@ -219,10 +224,18 @@ function drawBackerVariant(img, vr, tiles) {
     fc.height = height;
     const fg = fc.getContext("2d");
     fg.fillStyle = fg.createPattern(tiles[paint], "repeat");
-    fg.setTransform(width / 1280, 0, 0, width / 1280, 0, 0);
-    fg.fillRect(0, 0, 1280, (height * 1280) / width);
+    fg.setTransform(scale, 0, 0, scale, patternX, patternY);
+    fg.fillRect(-patternX / scale, -patternY / scale, width / scale, height / scale);
     fills[paint] = fg.getImageData(0, 0, width, height).data;
   } // (each paint at half the size it has on a tank, so the pattern shows on a small item)
+  const styled = {};
+  for (const side of vr.two || []) {
+    if (side.style && !styled[side.style]) {
+      styled[side.style] = restyleAcc(img, side.style, width, height)
+        .getContext("2d")
+        .getImageData(0, 0, width, height).data;
+    }
+  } // (a style box's version of the item, for its blocks)
   let left = 0,
     right = width,
     tones = null;
@@ -357,7 +370,9 @@ function drawBackerVariant(img, vr, tiles) {
     const spec = tones ? vr.two[tones[i / 4]] : vr,
       fill = spec.paint && fills[spec.paint];
     let rgb;
-    if (fill) {
+    if (spec.style) {
+      rgb = [styled[spec.style][i], styled[spec.style][i + 1], styled[spec.style][i + 2]];
+    } else if (fill) {
       const k = Math.min(1.6, light / 0.45);
       rgb = [fill[i] * k, fill[i + 1] * k, fill[i + 2] * k];
     } else if (vr.rainbow) {
@@ -584,23 +599,24 @@ function drawCustomArt(key) {
       });
     return customReq[key];
   }
-  if (/^(sh|gx|hv|hk|ho|op)-a-[a-z]+\d+$/.test(key)) {
-    // a game accessory in Shadow / Cosmic / Heavenly / Hacker / Holo style
+  if (/^(sh|gx|hv|hk|ho|op|cu)-a-[a-z]+\d+$/.test(key)) {
+    // a game accessory in Shadow / Cosmic / Heavenly / Hacker / Holo / Cursed style
     const kind = key.slice(0, 2),
       item = key.slice(5);
     customReq[key] = getAssetMap()
       .then(async (map) => {
-        const u = map["acc640/" + item] || map["accessories/" + item];
-        const [img, ic] = await Promise.all([
-          u ? loadImg(u) : null,
-          map["accIcon/" + item] ? loadImg(map["accIcon/" + item]) : null,
-        ]);
+        const u = map["acc640/" + item] || map["accessories/" + item],
+          img = u ? await loadImg(u) : null;
         if (!img) {
           return null;
-        }
-        if (ic) {
-          CUSTOM_ICONS[key] = restyleAcc(ic, kind);
-        } // its shelf picture, restyled the same way
+        } // (its shelf picture is this one cropped, so the box shows exactly what the tank wears)
+        if (item === "front33" && map["accIcon/front33"]) {
+          const ic = await loadImg(map["accIcon/front33"]);
+          if (ic) {
+            CUSTOM_ICONS[key] = restyleAcc(ic, kind);
+          }
+        } // (upright on the shelf like the other Backer Treads, which fill the tank picture about as much as the shelf
+        // picture, so the pattern comes out the same size)
         const c = restyleAcc(img, kind, 640, 384);
         CUSTOM_ART[key] = c;
         afterCustomArt(key);
@@ -632,10 +648,21 @@ function drawCustomArt(key) {
             tiles[paint] = MAZE_TILE[paint] || CUSTOM_ART[paint];
           }
         }
-        if (ic) {
-          CUSTOM_ICONS[key] = drawBackerVariant(ic, vr, tiles);
-        }
         const c = drawBackerVariant(img, vr, tiles);
+        if (ic) {
+          const worn = cropCanvas(img),
+            shelf = cropCanvas(ic),
+            wornScale = (img.naturalWidth || img.width) / 1280,
+            shelfScale = wornScale * (Math.max(shelf.width, shelf.height) / Math.max(worn.width, worn.height));
+          CUSTOM_ICONS[key] = drawBackerVariant(
+            ic,
+            vr,
+            tiles,
+            shelfScale,
+            shelf.left - (worn.left / wornScale) * shelfScale,
+            shelf.top - (worn.top / wornScale) * shelfScale,
+          );
+        } // (its pattern at the size and place it has on the item worn, not spread over the whole shelf picture)
         CUSTOM_ART[key] = c;
         afterCustomArt(key);
         return c;
@@ -814,11 +841,13 @@ function drawCustomArt(key) {
           (X.uses || []).map(async (u) => {
             const v = u.startsWith("ttcl-art:")
               ? u
-              : u === "trophy"
-                ? map.trophy
-                : u === "dimitrium"
-                  ? map.dimitrium
-                  : map["acc640/" + u] || map["accessories/" + u];
+              : u.startsWith("icon:")
+                ? map["accIcon/" + u.slice(5)]
+                : u === "trophy"
+                  ? map.trophy
+                  : u === "dimitrium"
+                    ? map.dimitrium
+                    : map["acc640/" + u] || map["accessories/" + u];
             A[u] = v ? await loadImg(v) : null;
           }),
         );
@@ -835,8 +864,15 @@ function drawCustomArt(key) {
           c = document.createElement("canvas");
           c.width = 640;
           c.height = 384;
-          const cg = c.getContext("2d", { willReadFrequently: true });
-          X.draw(cg, itemKit(cg, P), P, A);
+          const cg = c.getContext("2d", { willReadFrequently: true }),
+            kit = itemKit(cg, P);
+          X.draw(cg, kit, P, A);
+          if (X.shelf) {
+            const ic = X.shelf(kit, A);
+            if (ic) {
+              CUSTOM_ICONS[key] = ic;
+            }
+          }
         } // (its shading reads the picture back while drawing)
         CUSTOM_ART[key] = c;
         afterCustomArt(key);
@@ -1023,27 +1059,17 @@ function drawCustomArt(key) {
       });
     return customReq[key];
   }
-  if (key === "gx-hazmat" || key === "sh-hazmat") {
-    // the game's hazmat hood, restyled
+  if (/^(gx|sh)-haz(mat|hose)$/.test(key)) {
+    // the game's hazmat hood or its hose, restyled
+    const item = key.endsWith("hose") ? "barrel79" : "turret79";
     customReq[key] = getAssetMap()
       .then(async (map) => {
-        const u = map["acc640/turret79"] || map["accessories/turret79"];
-        const [img, ic] = await Promise.all([
-          u ? loadImg(u) : null,
-          map["accIcon/turret79"] ? loadImg(map["accIcon/turret79"]) : null,
-        ]);
+        const u = map["acc640/" + item] || map["accessories/" + item],
+          img = u ? await loadImg(u) : null;
         if (!img) {
           return null;
-        }
-        if (ic) {
-          CUSTOM_ICONS[key] = restyleHazmat(
-            ic,
-            key === "sh-hazmat" ? "shadow" : "cosmic",
-            ic.naturalWidth || ic.width,
-            ic.naturalHeight || ic.height,
-          );
-        }
-        const c = restyleHazmat(img, key === "sh-hazmat" ? "shadow" : "cosmic");
+        } // (its shelf picture is this one cropped, like the restyled items)
+        const c = restyleHazmat(img, key.startsWith("sh-") ? "shadow" : "cosmic");
         CUSTOM_ART[key] = c;
         afterCustomArt(key);
         return c;
@@ -1188,16 +1214,10 @@ function drawCustomArt(key) {
       if (!u) {
         return null;
       }
-      const [img, ic] = await Promise.all([
-        loadImg(u),
-        map["accIcon/" + item] ? loadImg(map["accIcon/" + item]) : null,
-      ]);
+      const img = await loadImg(u);
       if (!img) {
         return null;
-      }
-      if (ic) {
-        CUSTOM_ICONS[key] = recolour(ic, box.pix === "bw" ? readBetaBwPixel(item) : spectralPixel);
-      } // the game's own shelf picture, recoloured
+      } // (its shelf picture is this one cropped, so the box shows exactly what the tank wears)
       if (item === "turret18") {
         // the ghost was nearly invisible once recoloured: a glowing spectral blue instead, a little more solid
         const ghost = recolour(img, (d, i) => {
@@ -1218,7 +1238,9 @@ function drawCustomArt(key) {
         gg.drawImage(ghost, 0, 0);
         CUSTOM_ART[key] = gc;
       } else {
-        CUSTOM_ART[key] = recolour(img, box.pix === "bw" ? readBetaBwPixel(item) : spectralPixel);
+        CUSTOM_ART[key] = box.style
+          ? restyleAcc(img, box.style, 640, 384)
+          : recolour(img, box.pix === "bw" ? readBetaBwPixel(item) : spectralPixel);
       }
       setTimeout(() => garageArtReady(key), 0);
       // tanks already drawn without it get redrawn now the art exists (none, usually: nothing drew it yet)
@@ -1334,7 +1356,13 @@ export function afterCustomArt(key) {
       }
     });
   }
-  if (GX_ACC[key] && !BACKER_VARIANTS[key] && !CUSTOM_ICONS[key] && !GARAGE_PICS["i:" + key]) {
+  if (
+    GX_ACC[key] &&
+    !BACKER_VARIANTS[key] &&
+    !/-a-front33$/.test(key) &&
+    !CUSTOM_ICONS[key] &&
+    !GARAGE_PICS["i:" + key]
+  ) {
     if (TANK_PARTS) {
       const w = wornIcon(key, CUSTOM_ART[key]);
       if (w) {
@@ -1528,6 +1556,23 @@ export function startCustomBoxArt() {
       pix: "bw",
       paints: ["0xe5e5e5", "0x7f7f7f", "0x4c4c4c", "0x000000", "0xffffff"],
     },
+    // the Beta box in the other boxes' looks (in the Beta folder with Beta B&W)
+    ...[
+      ["sh", "Shadow", ["0x0b0614", "0x2a0f4a", "0x6a2cff", "0x3fa9ff"]],
+      ["gx", "Cosmic", ["0x1a0b3d", "0x4b2a9a", "0x8a5cff", "0xff6ad5"]],
+      ["hv", "Heavenly", ["0xf4f6ff", "0xe8d9a8", "0xa9d8ff"]],
+      ["hk", "Hacker", ["0x001a06", "0x0a3d12", "0x00ff41"]],
+      ["ho", "Holo", ["0xff8ce6", "0x8cf0ff", "0xfff08c"]],
+      ["op", "Opal Holo", ["0xdff3ff", "0xf6dcff", "0xc9f6e8"]],
+      ["cu", "Cursed", ["0x1a0b2e", "0x6a2cff", "0xb3121e"]],
+    ].map(([style, name, paints]) => ({
+      id: "beta" + style,
+      name: name + " Beta",
+      from: 7,
+      prefix: "bt-" + style + "-",
+      style,
+      paints,
+    })),
     // the Laika trophy bones live here; the box appears once you've earned one
     {
       id: "galaxy",

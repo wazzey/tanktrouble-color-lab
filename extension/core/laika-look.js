@@ -1,4 +1,5 @@
 import { isPat, patId } from "../content/colours.js";
+import { loadImg } from "../content/images.js";
 import {
   LAIKA_ID,
   LAIKA_IDS,
@@ -11,11 +12,13 @@ import {
   isLaika,
 } from "../content/laika.js";
 import { DEV_TROPHIES } from "./achievements.js";
+import { getAssetMap } from "./assets.js";
 import { getCustomArt } from "./custom-box-art.js";
 import { refreshSoon } from "./game-socket.js";
 import { GAME_STATE } from "./garage.js";
 import { mapGameRef, mapNext, mapTheme } from "./map-themes.js";
 import { mazeGame, mazeTanks } from "./maze.js";
+import { origFetch } from "./network.js";
 import { SETTINGS } from "./storage.js";
 
 // every tank's colours as last seen (Twinsies): turret|base|treads, filled as player details pass through
@@ -147,6 +150,18 @@ function dogRebuild(game) {
     }
   }
 }
+// the game's dog picture and its parts list, fetched before any round has loaded them
+async function readDogSource() {
+  const map = await getAssetMap();
+  if (!map.laikaAtlas || !map.laikaPng) {
+    return null;
+  }
+  const [txt, img] = await Promise.all([
+    origFetch(map.laikaAtlas).then((response) => (response.ok ? response.text() : null)),
+    loadImg(map.laikaPng),
+  ]);
+  return txt && img ? { txt, img } : null;
+}
 export async function laikaDog() {
   if (dogBusy) {
     return;
@@ -170,7 +185,7 @@ export async function laikaDog() {
       }
     }
     if (want) {
-      await dogSheet(want, [...games]);
+      await dogSheet(want, [...games], readDogSource);
     }
     for (const g of games) {
       if (dogSwap(g, want)) {

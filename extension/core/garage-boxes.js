@@ -27,7 +27,7 @@ import {
 } from "../content/garage-folders.js";
 import { loadImg } from "../content/images.js";
 import { MAZE_TILE } from "../content/maze-patterns.js";
-import { BACKER_VARIANTS, EXT_ITEM } from "../content/registries.js";
+import { BACKER_VARIANTS, EXT_ITEM, restyleAcc } from "../content/registries.js";
 import { ASSET_MAP, getAssetMap } from "./assets.js";
 import {
   CUSTOM_BOXES,
@@ -1037,7 +1037,11 @@ export function customBoxSheet(customBox) {
   const from = customBox.picFrom || customBox.from;
   return getAssetMap()
     .then((map) => (map["box" + from] ? loadImg(map["box" + from]) : null))
-    .then((img) => (img ? recolour(img, boxPixelFn(customBox)).toDataURL() : null))
+    .then((img) =>
+      img
+        ? (customBox.style ? restyleAcc(img, customBox.style) : recolour(img, boxPixelFn(customBox))).toDataURL()
+        : null,
+    )
     .catch(() => null);
 }
 // the pictures the garage asks for: an item's icon (shelf), its full tank-icon frame (welding sparks), or a paint
@@ -1092,17 +1096,18 @@ export function wornIcon(key, frame) {
         key,
       ) ||
       (EXT_ITEM[key] !== undefined && EXT_ITEM[key].aura !== undefined),
+    behind = /^(st-headphones|st-hood)(-|$)|^(aw-rose|aw-bronzelaurel|ag-shades|sh-demon)$/.test(key), // (their far side is hidden behind the turret, so on their own they'd be in pieces)
     bx = GX_ACC[key] && GX_ACC[key].box,
     ic = document.createElement("canvas");
   ic.width = ic.height = 120;
-  if (!aura) {
+  if (!aura && !behind) {
     const crop = cropCanvas(frame),
       k = Math.min(110 / crop.width, 110 / crop.height),
       w = crop.width * k,
       h = crop.height * k;
     ic.getContext("2d").drawImage(crop, (120 - w) / 2, (120 - h) / 2, w, h);
     return ic;
-  } // the item on its own, like the game's boxes; only an aura needs a tank to show round
+  } // the item on its own, like the game's boxes; an aura and the items above need a tank
   const t = document.createElement("canvas");
   t.width = 640;
   t.height = 384;
@@ -1125,7 +1130,27 @@ export function wornIcon(key, frame) {
             : "#2b2f5a";
   tg.fillRect(0, 0, 640, 384);
   tg.globalCompositeOperation = "source-over";
+  if (behind) {
+    const span = cropCanvas(frame),
+      near = document.createElement("canvas");
+    near.width = 640;
+    near.height = 384;
+    const ng = near.getContext("2d");
+    ng.filter = "blur(10px)";
+    ng.fillRect(span.left + 6, span.top + 6, span.width - 12, span.height - 12);
+    tg.globalCompositeOperation = "destination-in";
+    tg.drawImage(near, 0, 0);
+    tg.globalCompositeOperation = "source-over";
+  } // (only the tank where the item spans, fading out at its edges)
   tg.drawImage(frame, 0, 0, 640, 384);
+  if (behind) {
+    const crop = cropCanvas(t),
+      k = Math.min(110 / crop.width, 110 / crop.height),
+      w = crop.width * k,
+      h = crop.height * k;
+    ic.getContext("2d").drawImage(crop, (120 - w) / 2, (120 - h) / 2, w, h);
+    return ic;
+  } // (the item close up, with the tank behind it where it's hidden)
   const k = Math.min(116 / 640, 116 / 384) * 1.05;
   ic.getContext("2d").drawImage(t, (120 - 640 * k) / 2, (120 - 384 * k) / 2, 640 * k, 384 * k);
   return ic;
@@ -1138,10 +1163,10 @@ export function garagePicFor(key) {
   if (!frame) {
     return;
   }
-  if (!CUSTOM_ICONS[key] && BACKER_VARIANTS[key]) {
+  if (!CUSTOM_ICONS[key] && (BACKER_VARIANTS[key] || /-a-front33$/.test(key))) {
     redrawBacker(key);
     return;
-  }
+  } // (their shelf picture is drawn with the item, and a picture restored from the saved copy has none yet)
   if (!CUSTOM_ICONS[key] && GX_ACC[key]) {
     const w = wornIcon(key, frame);
     if (w) {

@@ -254,27 +254,37 @@ export function blueMap(src, P, icon) {
     lo = icon ? mixRgb(acc, [0, 0, 0], 0.5) : pgRgb(P.pBtnBot),
     hi = icon ? mixRgb(acc, [255, 255, 255], 0.2) : pgRgb(P.pBtnTop);
   const im = x.getImageData(0, 0, w, h),
-    d = im.data;
+    d = im.data,
+    done = new Map(); // (each colour worked out once: a picture has far fewer colours than pixels)
   for (let i = 0; i < d.length; i += 4) {
     if (!d[i + 3]) {
       continue;
     }
-    const o = [d[i], d[i + 1], d[i + 2]],
-      [hu, sa] = hueSat(o);
-    if (hu < 195 || hu > 265 || sa < 0.2) {
+    const id = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+    let out = done.get(id);
+    if (out === undefined) {
+      out = null;
+      const o = [d[i], d[i + 1], d[i + 2]],
+        [hu, sa] = hueSat(o);
+      if (hu >= 195 && hu <= 265 && sa >= 0.2) {
+        const t = (lumRgb(o) - 0.12) / 0.39,
+          col =
+            t > 1
+              ? mixRgb(hi, [255, 255, 255], Math.min(1, (t - 1) * 0.8))
+              : t < 0
+                ? mixRgb(lo, [0, 0, 0], Math.min(1, -t))
+                : mixRgb(lo, hi, t),
+          k = Math.min(1, (sa - 0.2) / 0.25);
+        out = [o[0] + (col[0] - o[0]) * k, o[1] + (col[1] - o[1]) * k, o[2] + (col[2] - o[2]) * k];
+      }
+      done.set(id, out);
+    }
+    if (!out) {
       continue;
     }
-    const t = (lumRgb(o) - 0.12) / 0.39,
-      col =
-        t > 1
-          ? mixRgb(hi, [255, 255, 255], Math.min(1, (t - 1) * 0.8))
-          : t < 0
-            ? mixRgb(lo, [0, 0, 0], Math.min(1, -t))
-            : mixRgb(lo, hi, t),
-      k = Math.min(1, (sa - 0.2) / 0.25);
-    d[i] = o[0] + (col[0] - o[0]) * k;
-    d[i + 1] = o[1] + (col[1] - o[1]) * k;
-    d[i + 2] = o[2] + (col[2] - o[2]) * k;
+    d[i] = out[0];
+    d[i + 1] = out[1];
+    d[i + 2] = out[2];
   }
   x.putImageData(im, 0, 0);
   return c;

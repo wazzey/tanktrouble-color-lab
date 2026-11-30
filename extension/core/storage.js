@@ -6,6 +6,7 @@ import { customAccValue } from "./custom-box-art.js";
 import { loggedInIds, refreshSoon, warmLooks } from "./game-socket.js";
 import { laikaDog } from "./laika-look.js";
 import { shareMyLooks } from "./look-sharing.js";
+import { preloadMapSheet } from "./map-themes.js";
 import { renderPalette, renderSources } from "./palette.js";
 import { panel } from "./panel.js";
 import { syncPower } from "./panel-actions.js";
@@ -292,6 +293,9 @@ function onDataLoaded() {
       laikaDog();
     } catch {}
   } // Laika's dog sheet, ready before the menu's dog is made
+  try {
+    preloadMapSheet();
+  } catch {} // the next round's maze picture, ready before the round
   if (!hintSeen) {
     hintSeen = true;
     post({ type: "save", items: { tt_seen_hint: true } });

@@ -68,41 +68,53 @@ import { startTutorialRun } from "./core/tutorial-run.js";
 import { startUpdates } from "./core/updates.js";
 
 if (!window.__ttColorLab) {
-  startStorage();
-  startCrashReports();
-  startCommunity();
-  startLookSharing();
-  startNetwork();
-  startGarage();
-  startMaze();
-  startPage();
-  startGarageSearch();
-  startGameSocket();
-  startAchievements();
-  startLaikaLook();
-  startCustomBoxArt();
-  startDrawSwap();
-  startPanel();
-  startPalette();
-  startAccessories();
-  startSavedLooks();
-  startRandom();
-  startPanelActions();
-  startTabs();
-  startSettings();
-  startUpdates();
-  startAnnouncements();
-  startFeedback();
-  startTeamBadges();
-  startTeams();
-  startLab();
-  startGear();
-  startPresence();
-  startTutorialRun();
-  startOnline();
-  startAccountSync();
+  // each start step runs on its own, so one failure can't stop the rest; the error still reaches the crash reporter
+  const steps = [
+    startStorage,
+    startCrashReports,
+    startCommunity,
+    startLookSharing,
+    startNetwork,
+    startGarage,
+    startMaze,
+    startPage,
+    startGarageSearch,
+    startGameSocket,
+    startAchievements,
+    startLaikaLook,
+    startCustomBoxArt,
+    startDrawSwap,
+    startPanel,
+    startPalette,
+    startAccessories,
+    startSavedLooks,
+    startRandom,
+    startPanelActions,
+    startTabs,
+    startSettings,
+    startUpdates,
+    startAnnouncements,
+    startFeedback,
+    startTeamBadges,
+    startTeams,
+    startLab,
+    startGear,
+    startPresence,
+    startTutorialRun,
+    startOnline,
+    startAccountSync,
+  ];
   if (DEV_BUILD) {
-    startAdminPanel();
+    steps.push(startAdminPanel);
+  }
+  for (const step of steps) {
+    try {
+      step();
+    } catch (e) {
+      setTimeout(() => {
+        throw e;
+      });
+    }
   }
   window.__ttColorLab = { toggle: () => setOpen(!panel.classList.contains("open")), refresh: () => refreshLoggedIn() };
 }

@@ -35,6 +35,13 @@ export const PUBLIC_BOXES = new Set([
   "cursed",
   "streetwear",
   "betabw",
+  "betash",
+  "betagx",
+  "betahv",
+  "betahk",
+  "betaho",
+  "betaop",
+  "betacu",
 ]);
 for (const t of TTOC_THEMES) {
   PUBLIC_BOXES.add(t.id);

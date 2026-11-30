@@ -18,7 +18,9 @@ import { setOpen, showTab } from "./tabs.js";
 import { consentChoose, whatsNew } from "./tutorial-run.js";
 import { checkUpdate, verNewer } from "./updates.js";
 
-let gearG;
+let gearG,
+  gearPicBusy = false;
+const gearPicLater = [];
 
 // The game's top-right settings box (Server / Quality) in the page theme, with a small Color Lab section
 function gearTheme() {
@@ -101,6 +103,8 @@ function gearQuick() {
   }
   g.dataset.sig = sig;
   g.textContent = "";
+  gearPicLater.length = 0;
+  applyGearPicsLater();
   const hd = document.createElement("div");
   hd.className = "h";
   hd.textContent = "Color Lab ";
@@ -440,9 +444,10 @@ function gearQuick() {
     return e;
   };
   const thumb = (k) => {
-    const c = mapThumb(k);
-    c.style.cssText = "width:34px;height:34px;display:block";
-    return c;
+    const spot = document.createElement("span");
+    spot.style.cssText = "width:34px;height:34px;display:block";
+    gearPicLater.push([spot, () => mapThumb(k)]);
+    return spot;
   };
   // the page (the game's own pages)
   const pm = SETTINGS.pageMode || "off";
@@ -703,9 +708,10 @@ function gearQuick() {
           v,
           v && v !== "turret" && !isPat(v)
             ? (() => {
-                const c = bulletIcon(v, 20);
-                c.style.cssText = "display:block;margin:auto";
-                return c;
+                const spot = document.createElement("span");
+                spot.style.cssText = "width:20px;height:20px;display:block;margin:auto";
+                gearPicLater.push([spot, () => bulletIcon(v, 20)]);
+                return spot;
               })()
             : txt(v === "turret" ? "Turret" : v ? "🎨" : "Same"),
           tx,
@@ -761,6 +767,38 @@ function gearQuick() {
       }
     }
   }
+}
+// The box's map and bullet pictures go into their spots a few at a time when the page is idle, so the box opens
+// straight away instead of drawing every picture in the frame it opens
+function applyGearPicsLater() {
+  if (gearPicBusy) {
+    return;
+  }
+  gearPicBusy = true;
+  const idle = window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 8 }), 50));
+  const step = (dl) => {
+    const until = performance.now() + 6; // (a few ms each time even while the game keeps the page busy)
+    try {
+      do {
+        const job = gearPicLater.shift();
+        if (!job) {
+          break;
+        }
+        const [spot, readPic] = job,
+          pic = readPic();
+        pic.style.cssText = spot.style.cssText;
+        spot.replaceWith(pic);
+      } while (gearPicLater.length && (performance.now() < until || dl.timeRemaining() > 4));
+    } catch {
+      gearPicLater.length = 0;
+    }
+    if (gearPicLater.length) {
+      idle(step, { timeout: 20 });
+      return;
+    }
+    gearPicBusy = false;
+  };
+  idle(step, { timeout: 20 });
 }
 let gearKey = "";
 function gearPlace(force) {

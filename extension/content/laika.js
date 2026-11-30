@@ -640,7 +640,7 @@ function dogEyeGlow(c, atlasText, hex) {
   }
   g.putImageData(id, x0, y0);
 }
-export async function dogSheet(want, games) {
+export async function dogSheet(want, games, readSource) {
   // the author's repaint for that look (the hat in the strip underneath), made once; a look with no repaint of its own gets the dog's sheet recoloured in its palette
   if (dogCache.has(want)) {
     return dogCache.get(want);
@@ -653,6 +653,8 @@ export async function dogSheet(want, games) {
     if (!S.dog) {
       return null;
     }
+    let txt = null,
+      orig = null;
     for (const g of games || []) {
       const C = g.cache && g.cache._cache;
       if (!C || !C.text) {
@@ -663,25 +665,34 @@ export async function dogSheet(want, games) {
       if (!T) {
         continue;
       }
-      const txt = T.__ttclOrig || T.data,
-        page = txt
+      const page = (T.__ttclOrig || T.data)
           .split(/\r?\n/)
           .find((l) => l.trim())
           .trim(),
         I = C.image[page];
-      const orig = I && (I.__ttclOrig || I.data);
-      if (!orig || !(orig.naturalWidth || orig.width)) {
-        continue;
+      if (I && ((I.__ttclOrig || I.data).naturalWidth || (I.__ttclOrig || I.data).width)) {
+        txt = T.__ttclOrig || T.data;
+        orig = I.__ttclOrig || I.data;
+        break;
       }
-      const c = dogPaint(orig, dogParts(txt), S.dog);
-      dogEyeGlow(c, txt, S.eyeGlow);
-      dogCache.set(want, c);
-      if (dogCache.size > 3) {
-        dogCache.delete(dogCache.keys().next().value);
-      }
-      return c;
     }
-    return null;
+    if (!orig && readSource) {
+      const source = await readSource();
+      if (source) {
+        txt = source.txt;
+        orig = source.img;
+      }
+    } // (before any round has loaded the dog, from the game's own files, so the repaint is ready before it's needed)
+    if (!orig) {
+      return null;
+    }
+    const c = dogPaint(orig, dogParts(txt), S.dog);
+    dogEyeGlow(c, txt, S.eyeGlow);
+    dogCache.set(want, c);
+    if (dogCache.size > 3) {
+      dogCache.delete(dogCache.keys().next().value);
+    }
+    return c;
   }
   const pic = await loadImg(S.dogPic);
   if (!pic) {
@@ -763,7 +774,13 @@ export function dogSwap(game, want) {
       text.replace(/\s*$/, "") +
       `\nttclHat\n  rotate: false\n  xy: 4, ${OH + 4}\n  size: ${w}, ${h}\n  orig: ${w}, ${h}\n  offset: 0, 0\n  index: -1\n`;
     data.slots.push({ name: "ttclHat", bone: "head", attachment: "ttclHat" });
-    data.skins.default.ttclHat = { ttclHat: { x, y, rotation: rot, width: aw, height: ah } };
+    const hat = { ttclHat: { x, y, rotation: rot, width: aw, height: ah } },
+      skin = Array.isArray(data.skins) ? data.skins.find((entry) => entry.name === "default") : null;
+    if (skin) {
+      skin.attachments = Object.assign({}, skin.attachments, { ttclHat: hat });
+    } else {
+      data.skins.default.ttclHat = hat;
+    } // (the game's dog lists its skins as an array, Spine 3.8; older files keyed them by name)
   }
   T.data = text;
   J.data = data;
@@ -913,7 +930,6 @@ const HOPPER_RINGS = "ttcl-art:1f12a89bdc70.webp";
 // items cut from hand-made pictures, already fitted to the 640x384 tank-icon frame
 // the whole item, uncut, for the garage shelf and the panel (on the tank it's fitted and trimmed)
 export const SHELF_PICS = {
-  "gx-spikes": "ttcl-art:6ddec5e67ed3.webp",
   "gx-sensor": "ttcl-art:c16bd30b2e22.webp",
   "hv-wings": "ttcl-art:159d3c6c49f8.webp",
   "gx-celestial": "ttcl-art:fae8a700e89b.webp",

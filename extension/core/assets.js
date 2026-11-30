@@ -25,7 +25,7 @@ export function getAssetMap() {
     // the list only changes when the game updates (new bundle address), so it's remembered between refreshes
     try {
       const c = JSON.parse(localStorage.getItem("ttcl_assetmap") || "null");
-      if (c && c.src === s.src && c.map && c.map.turret && c.map.parts && c.map.laikaAtlas !== undefined) {
+      if (c && c.src === s.src && c.map && c.map.turret && c.map.parts && c.map.gameSheetJson !== undefined) {
         ASSET_MAP = c.map;
         return c.map;
       }
@@ -80,6 +80,12 @@ export function getAssetMap() {
     }
     const dogA = src.match(/"assets\/images\/spine\/laika\.atlas":\{url:"([^"]+)"/);
     map.laikaAtlas = dogA ? "/" + dogA[1] : ""; // Laika's dog (experimental repaint)
+    const dogP = src.match(/"assets\/images\/spine\/laika\.png":\{url:"([^"]+)"/);
+    map.laikaPng = dogP ? "/" + dogP[1] : "";
+    const sheetJ = src.match(/"assets\/images\/atlases\/game\.json":\{url:"([^"]+)"/),
+      sheetP = src.match(/"assets\/images\/atlases\/game\.png":\{url:"([^"]+)"/);
+    map.gameSheetJson = sheetJ ? "/" + sheetJ[1] : "";
+    map.gameSheetPng = sheetP ? "/" + sheetP[1] : ""; // (the round's picture sheet, so a map's version is made before the round)
     for (const x of src.matchAll(/"assets\/images\/accessories\/([a-z]+\d+)Icon\.png":\{url:"([^"]+)"/g)) {
       map["accIcon/" + x[1]] = "/" + x[2];
     }

@@ -12,7 +12,15 @@ import {
 } from "../content/colours.js";
 import { CUSTOM_ICONS } from "../content/custom-boxes.js";
 import { CUSTOM_BOX_IDS, GARAGE_PICS, placeGarageSearch, renderBoxNav } from "../content/garage-folders.js";
-import { BACKER_VARIANTS, GAME_NAMES, RESTYLE_ITEMS, normVal, showVal, toCss } from "../content/registries.js";
+import {
+  BACKER_VARIANTS,
+  GAME_NAMES,
+  RESTYLE_ITEMS,
+  normVal,
+  restyleAcc,
+  showVal,
+  toCss,
+} from "../content/registries.js";
 import { tutCard, tutLayer } from "../content/tutorials.js";
 import { ASSET_MAP } from "./assets.js";
 import {
@@ -61,6 +69,7 @@ import { openHelp, tutClose } from "./tutorial-run.js";
 // A box next to Real / Color Lab that finds any item or paint in the garage by name, box or key, and puts it on the
 // garage tank with one click. It can be minimised to a small button (remembered).
 let GARAGE_INDEX = [];
+export let garageIndexFor = null; // (the garage content the index was built from)
 const COLOUR_NAMES = [
   ["Black", 0x000000],
   ["Charcoal", 0x36454f],
@@ -204,6 +213,7 @@ export function buildGarageIndex(g) {
     }
   }
   GARAGE_INDEX = out;
+  garageIndexFor = g;
   try {
     renderGarageSearch();
   } catch {}
@@ -613,11 +623,17 @@ function iconFor(r) {
 }
 // TankTrouble-style buttons for the garage panels (the game's own blue, the TankTrouble font)
 function ttChip(b, on, color) {
-  b.style.cssText +=
-    ";font:13px TankTrouble,Arial,sans-serif;border:0;border-radius:5px;padding:1px 8px;cursor:pointer;color:#fff;box-shadow:0 2px 3px rgba(0,0,0,.5);background:" +
-    (color || (on ? "linear-gradient(#427fff,#0014ab)" : "linear-gradient(#5a5a5a,#2a2a2a)")) +
-    ";opacity:" +
-    (on ? 1 : 0.8);
+  Object.assign(b.style, {
+    font: "13px TankTrouble,Arial,sans-serif",
+    border: "0",
+    borderRadius: "5px",
+    padding: "1px 8px",
+    cursor: "pointer",
+    color: "#fff",
+    boxShadow: "0 2px 3px rgba(0,0,0,.5)",
+    background: color || (on ? "linear-gradient(#427fff,#0014ab)" : "linear-gradient(#5a5a5a,#2a2a2a)"),
+    opacity: on ? "1" : "0.8",
+  }); // (set, not appended: the filter buttons are styled again on every redraw)
 }
 const isColorLabBox = (b) => / \(Color Lab\)$/.test(b);
 export function renderGarageSearch() {
@@ -1155,6 +1171,74 @@ function populateGarageFx(p) {
     body.textContent = "Put an item on first, then pick its effect here.";
   }
 }
+function garageOffPanel(btn) {
+  let p = document.getElementById("ttcl-goff");
+  if (p) {
+    p.remove();
+    return;
+  }
+  p = document.createElement("div");
+  p.id = "ttcl-goff";
+  p.style.cssText =
+    "position:fixed;z-index:2147482500;width:260px;font:12px Arial,sans-serif;color:#eee;background:rgba(0,0,0,.92);border:3px solid #427fff;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.6);overflow:hidden";
+  p.innerHTML =
+    '<div style="display:flex;align-items:center;padding:5px 8px;background:linear-gradient(#427fff,#0014ab)"><span style="flex:1;font:17px TankTrouble,Arial,sans-serif">✕ Take off</span><span class="x" title="Close" style="cursor:pointer;font:bold 15px Arial;padding:0 4px">✕</span></div><div class="r" style="padding:7px;max-height:320px;overflow:auto"></div>';
+  document.body.appendChild(p);
+  p.querySelector(".x").onclick = () => p.remove();
+  p._redraw = () => {
+    populateGarageOff(p);
+    const r = btn.getBoundingClientRect();
+    p.style.left = Math.max(8, Math.min(innerWidth - 274, r.left + r.width / 2 - 130)) + "px";
+    p.style.top = Math.max(8, r.top - p.offsetHeight - 8) + "px";
+  };
+  p._redraw();
+}
+// every item the open tank wears, each with a button that takes it off
+function populateGarageOff(p) {
+  const body = p.querySelector(".r"),
+    pid = selPid(),
+    icon = readGarageIcons().find((i) => String(i.playerId) === String(pid)),
+    worn = (icon && icon.accessories) || {};
+  body.textContent = "";
+  if (!pid || !garageAllOn(pid)) {
+    body.textContent = "Switch the garage to Color Lab (the button by Done) to take items off here.";
+    return;
+  }
+  for (const [slot, label] of ACC_SLOTS) {
+    const v = worn[slot];
+    if (v == null || String(v) === "0") {
+      continue;
+    }
+    const custom = /(?:^ttcl:|[?&]ttcl=)([\w-]+)/.exec(String(v)),
+      fam = readItemFamily(slot, String(v)),
+      name =
+        (custom && GX_ACC[custom[1]] && GX_ACC[custom[1]].name) ||
+        (fam && fam.name) ||
+        (custom ? customTitle(custom[1]) : gameItemName(slot + String(v))) ||
+        label,
+      row = document.createElement("div");
+    row.style.cssText = "display:flex;align-items:center;gap:6px;margin:0 0 6px";
+    row.innerHTML = '<span style="flex:1;min-width:0"><b></b> <small style="color:#aaa"></small></span>';
+    row.querySelector("b").textContent = name;
+    row.querySelector("small").textContent = label;
+    const off = document.createElement("button");
+    off.type = "button";
+    off.className = "small";
+    off.textContent = "✕ Take off";
+    off.title = "Take " + name + " off this tank (Color Lab)";
+    off.onclick = () => {
+      garageApply({ kind: "acc", slot, value: "0", name: name + " off" });
+      for (const ms of [900, 2500]) {
+        setTimeout(() => p.isConnected && p._redraw(), ms);
+      } // (the list follows once the garage has redrawn)
+    };
+    row.appendChild(off);
+    body.appendChild(row);
+  }
+  if (!body.children.length) {
+    body.textContent = "This tank isn't wearing any items.";
+  }
+}
 // an item worn in a slot, and the ways it can be shown: [label, value the garage sends, key]
 function readItemFamily(slot, worn) {
   const m = /(?:^ttcl:|[?&]ttcl=)([\w-]+)/.exec(worn),
@@ -1163,7 +1247,7 @@ function readItemFamily(slot, worn) {
     custom = null;
   if (key) {
     const fx = /^(gls|trn)-(g|c)-(.+)$/.exec(key),
-      style = /^(sh|gx|hv|hk|ho|op)-a-([a-z]+\d+)$/.exec(key);
+      style = /^(sh|gx|hv|hk|ho|op|cu)-a-([a-z]+\d+)$/.exec(key);
     if (fx) {
       if (fx[2] === "g") {
         game = fx[3];
@@ -1172,6 +1256,8 @@ function readItemFamily(slot, worn) {
       }
     } else if (style) {
       game = style[2];
+    } else if (/^(sh|gx)-haz(mat|hose)$/.test(key)) {
+      game = key.endsWith("hose") ? "barrel79" : "turret79";
     } else if (isCustomKey(key) && BACKER_VARIANTS[key]) {
       game = BACKER_VARIANTS[key].item; // (isCustomKey lists a player's own two-tone the first time it's met)
     } else {
@@ -1197,6 +1283,19 @@ function readItemFamily(slot, worn) {
         }
       }
     }
+    if (game === "turret79" || game === "barrel79") {
+      for (const k of game === "turret79" ? ["sh-hazmat", "gx-hazmat"] : ["sh-hazhose", "gx-hazhose"]) {
+        if (customUsable(k)) {
+          options.push([GX_ACC[k].name.split(" ")[0], customAccValue(k), k]);
+        }
+      }
+      for (const kind of ["hv", "hk", "ho", "op", "cu"]) {
+        const k = kind + "-a-" + game;
+        if (customUsable(k)) {
+          options.push([GX_ACC[k].name.replace(/ Hazmat( Hose)?$/, ""), customAccValue(k), k]);
+        }
+      }
+    } // (the hazmat suit's versions, Shadow and Cosmic made for it and the other looks like any restyled item)
     for (const k in BACKER_VARIANTS) {
       if (BACKER_VARIANTS[k].item === game && customUsable(k) && (game !== "front33" || k === key)) {
         options.push([BACKER_VARIANTS[k].label, customAccValue(k), k]);
@@ -1235,6 +1334,19 @@ function garageTreadsPanel(btn) {
   p.style.left = Math.max(8, Math.min(innerWidth - 334, r.left + r.width / 2 - 160)) + "px";
   p.style.top = Math.max(8, r.top - p.offsetHeight - 8) + "px";
 }
+// the Backer box's two-tone treads ("redblack") as their two colours (["bk-red", "bk-black"]), or null
+function readPresetSides(pair) {
+  for (const key in BACKER_VARIANTS) {
+    const first = /^bk-([a-z]+)-front33$/.exec(key);
+    if (first && BACKER_VARIANTS[key].avg && pair.startsWith(first[1])) {
+      const second = pair.slice(first[1].length);
+      if (BACKER_VARIANTS["bk-" + second + "-front33"] && BACKER_VARIANTS["bk-" + second + "-front33"].avg) {
+        return ["bk-" + first[1], "bk-" + second];
+      }
+    }
+  }
+  return null;
+}
 function populateGarageTreads(p) {
   const body = p.querySelector(".r"),
     pid = selPid();
@@ -1245,13 +1357,37 @@ function populateGarageTreads(p) {
   const icon = readGarageIcons().find((i) => String(i.playerId) === String(pid)),
     worn = /(?:^ttcl:|[?&]ttcl=)([\w-]+)/.exec(String((icon && icon.accessories && icon.accessories.front) || "")),
     wornKey = worn ? worn[1] : "",
-    two = /^bk-two-([a-z0-9-]+)_([a-z0-9-]+)-front33$/.exec(wornKey),
+    preset = BACKER_VARIANTS[wornKey] && BACKER_VARIANTS[wornKey].two && /^bk-([a-z]+)-front33$/.exec(wornKey),
+    two =
+      /^bk-two-([a-z0-9-]+)_([a-z0-9-]+)-front33$/.exec(wornKey) ||
+      (preset && readPresetSides(preset[1]) && [null].concat(readPresetSides(preset[1]))),
     one = /^bk-one-([a-z0-9-]+)-front33$/.exec(wornKey),
+    wornStyle = /^(sh|gx|hv|hk|ho|op)-a-front33$/.exec(wornKey),
+    wornColour = /^(bk-[a-z]+)-front33$/.exec(wornKey),
     wornPaint = BACKER_VARIANTS[wornKey] && BACKER_VARIANTS[wornKey].paint;
-  const picked = two ? [two[1], two[2]] : [one ? one[1] : wornPaint || "gp42", "1a1a1a"];
+  const boxPaints = Object.keys(BACKER_VARIANTS)
+    .filter((key) => /^bk-[a-z]+-front33$/.test(key) && (BACKER_VARIANTS[key].avg || BACKER_VARIANTS[key].rainbow))
+    .map((key) => key.slice(0, -8))
+    .concat(
+      ["sh", "gx", "hv", "hk", "ho", "op"]
+        .filter((kind) => GX_ACC[kind + "-a-front33"] && customUsable(kind + "-a-front33"))
+        .map((kind) => "st-" + kind),
+    ); // (the Backer box's colours and rainbow, then the style boxes' versions such as Shadow and Cosmic)
+  const picked = two
+    ? [two[1], two[2]]
+    : [
+        one
+          ? one[1]
+          : wornStyle
+            ? "st-" + wornStyle[1]
+            : wornColour && boxPaints.includes(wornColour[1])
+              ? wornColour[1]
+              : wornPaint || "gp42",
+        "1a1a1a",
+      ];
   let mode = two ? "two" : "one",
     side = 0,
-    source = GX_PAINT[picked[0]] ? "lab" : "game"; // (opens on the paints the picked one is from)
+    source = boxPaints.includes(picked[0]) ? "box" : GX_PAINT[picked[0]] ? "lab" : "game"; // (opens on the paints the picked one is from)
   const isColour = (value) => /^[0-9a-f]{6}$/.test(value);
   const nameOf = (value) =>
     isColour(value)
@@ -1260,29 +1396,71 @@ function populateGarageTreads(p) {
         ? PATTERN_NAMES[value.slice(2)]
         : GX_PAINT[value]
           ? GX_PAINT[value].name
-          : value;
+          : /^st-/.test(value)
+            ? GX_ACC[value.slice(3) + "-a-front33"].name.replace(" " + RESTYLE_ITEMS.front33, "")
+            : BACKER_VARIANTS[value + "-front33"]
+              ? BACKER_VARIANTS[value + "-front33"].label
+              : value;
+  const styleDots = {};
+  const styleDot = (kind) => {
+    if (!styleDots[kind]) {
+      const green = document.createElement("canvas");
+      green.width = 44;
+      green.height = 44;
+      const gg = green.getContext("2d");
+      gg.fillStyle = "#24bc64";
+      gg.fillRect(0, 0, 44, 44);
+      styleDots[kind] = restyleAcc(green, kind, 44, 44).toDataURL();
+    }
+    return styleDots[kind];
+  }; // (a style box's look on the Backer Treads' green)
   const swatch = (value, size) => {
     const dot = document.createElement("span"),
       gameUrl = /^gp\d+$/.test(value) && ASSET_MAP && ASSET_MAP["colours/colour" + value.slice(2)],
-      url = gameUrl || (isColour(value) || !GX_PAINT[value] ? null : gxPaintIcon(value));
+      url =
+        gameUrl ||
+        (/^st-/.test(value)
+          ? styleDot(value.slice(3))
+          : isColour(value) || !GX_PAINT[value]
+            ? null
+            : gxPaintIcon(value));
     dot.style.cssText =
       "display:inline-block;flex:none;width:" +
       size +
       "px;height:" +
       size +
       "px;border-radius:50%;background:" +
-      (gameUrl
-        ? "url(" + gameUrl + ") 50% 70%/500% auto"
-        : url
-          ? "url(" + url + ") center/cover"
-          : "#" + (isColour(value) ? value : String((GX_PAINT[value] || { avg: "0x888888" }).avg).slice(2)));
+      (value === "bk-rainbow"
+        ? "conic-gradient(red,orange,yellow,lime,cyan,blue,magenta,red)"
+        : gameUrl
+          ? "url(" + gameUrl + ") 50% 70%/500% auto"
+          : url
+            ? "url(" + url + ") center/cover"
+            : "#" +
+              (isColour(value)
+                ? value
+                : String((GX_PAINT[value] || BACKER_VARIANTS[value + "-front33"] || { avg: "0x888888" }).avg).slice(
+                    2,
+                  )));
     return dot;
   };
   // one colour: the box's own treads in that paint when there are some, so it's the same item as on the shelf
   const readTreadsKey = () => {
     if (mode === "two") {
-      return "bk-two-" + picked[0] + "_" + picked[1] + "-front33";
+      const ready = "bk-" + picked[0].slice(3) + picked[1].slice(3) + "-front33";
+      return /^bk-[a-z]+$/.test(picked[0]) &&
+        /^bk-[a-z]+$/.test(picked[1]) &&
+        BACKER_VARIANTS[ready] &&
+        BACKER_VARIANTS[ready].two
+        ? ready
+        : "bk-two-" + picked[0] + "_" + picked[1] + "-front33";
+    } // (two of the Backer box's colours that it sells as a pair: that very item)
+    if (/^st-/.test(picked[0])) {
+      return picked[0].slice(3) + "-a-front33";
     }
+    if (boxPaints.includes(picked[0])) {
+      return picked[0] + "-front33";
+    } // (the very item on the shelf)
     const own = "bk-" + picked[0].replace(/^[a-z]{2}-/, "") + "-front33";
     return BACKER_VARIANTS[own] && BACKER_VARIANTS[own].paint === picked[0] ? own : "bk-one-" + picked[0] + "-front33";
   };
@@ -1353,6 +1531,11 @@ function populateGarageTreads(p) {
     });
     button(modes, "Two-tone", mode === "two", () => {
       mode = "two";
+      for (let i = 0; i < 2; i++) {
+        if (picked[i] === "bk-rainbow") {
+          picked[i] = "bk-red";
+        }
+      } // (the rainbow runs across the whole item, so it isn't a side)
       populatePicker();
     });
     sides.textContent = "";
@@ -1371,7 +1554,13 @@ function populateGarageTreads(p) {
       chip.title = "Tread blocks " + (index + 1) + ": click, then pick a paint or a colour below";
       chip.onclick = () => {
         side = index;
-        source = GX_PAINT[picked[index]] ? "lab" : isColour(picked[index]) ? source : "game";
+        source = boxPaints.includes(picked[index])
+          ? "box"
+          : GX_PAINT[picked[index]]
+            ? "lab"
+            : isColour(picked[index])
+              ? source
+              : "game";
         populatePicker();
       };
       sides.appendChild(chip);
@@ -1385,8 +1574,16 @@ function populateGarageTreads(p) {
       source = "lab";
       populatePicker();
     });
+    button(tabs, "Boxes", source === "box", () => {
+      source = "box";
+      populatePicker();
+    });
     paints.textContent = "";
-    for (const value of source === "game" ? gamePaints.concat(gameColours) : labPaints) {
+    for (const value of source === "game"
+      ? gamePaints.concat(gameColours)
+      : source === "box"
+        ? boxPaints.filter((choice) => mode === "one" || choice !== "bk-rainbow")
+        : labPaints) {
       const dot = swatch(value, 22);
       dot.title = nameOf(value);
       dot.style.cursor = "pointer";
@@ -1761,6 +1958,7 @@ export function addGarageButton() {
       "Show an item you're wearing as it is, in its other styles, or made Glass or Transparent (Color Lab)",
       (x) => garageFxPanel(x),
     );
+    mk("ttcl-goff", "✕ Take off", "Take off an item this tank is wearing (Color Lab)", (x) => garageOffPanel(x));
     mk(
       "ttcl-glooksb",
       "💾 Looks",
@@ -1779,7 +1977,8 @@ export function addGarageButton() {
     gp = form.querySelector(".ttcl-gpower"),
     go = form.querySelector(".ttcl-gdiceopt"),
     gr = form.querySelector(".ttcl-greq"),
-    gf = form.querySelector(".ttcl-gfx");
+    gf = form.querySelector(".ttcl-gfx"),
+    gt = form.querySelector(".ttcl-goff");
   if (gd) {
     gd.style.display = hd.gdice ? "none" : "";
   }
@@ -1794,6 +1993,9 @@ export function addGarageButton() {
   }
   if (gf) {
     gf.style.display = hd.gfx ? "none" : "";
+  }
+  if (gt) {
+    gt.style.display = hd.goff ? "none" : "";
   }
 }
 export function syncGarageButton(b) {
@@ -1868,24 +2070,23 @@ function toggleGarageAll(b) {
   toast((all ? "Color Lab" : "Real") + " for this tank only");
 }
 
+const GARAGE_POPUPS = ["ttcl-grnd", "ttcl-glooks", "ttcl-gtreads", "ttcl-gfx", "ttcl-goff", "ttcl-gsearch"];
 export function startGarageSearch() {
-  setInterval(() => {
-    const p = document.getElementById("ttcl-grnd");
-    if (p && !garageOpen()) {
-      p.remove();
+  new MutationObserver(() => {
+    const open = GARAGE_POPUPS.map((id) => document.getElementById(id)).filter(Boolean);
+    if (open.length && !garageOpen()) {
+      for (const p of open) {
+        p.remove();
+      }
     }
-  }, 500);
-  setInterval(() => {
-    const p = document.getElementById("ttcl-glooks");
-    if (p && !garageOpen()) {
-      p.remove();
-    }
-  }, 500);
+  }).observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["style", "class"],
+  }); // the garage's popups go the moment the garage closes
   setInterval(() => {
     const p = document.getElementById("ttcl-gsearch");
-    if (p && !garageOpen()) {
-      p.remove();
-    }
     if (garageOpen()) {
       applySprayCanFx();
       onGarageTank();
@@ -1896,5 +2097,5 @@ export function startGarageSearch() {
       renderBoxNav();
       syncGarageBack();
     } catch {}
-  }, 500); // gone as soon as the garage closes
+  }, 500); // (kept in place while the garage is open)
 }
