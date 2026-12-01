@@ -2,10 +2,15 @@
 // New installs get the tutorial (garage or panel, then the other one if they want). People who already had Color Lab
 // only get "What's new" for the things added since the version they last saw. Progress is saved (tt_tutorial), and
 // the backup copy keeps it through a reinstall. The ? buttons in the panel and the garage replay any of it.
-export const TUT_VER = 22,
-  TUT_LABEL = "v1.5.1";
+export const TUT_VER = 23,
+  TUT_LABEL = "v1.5.2";
 export const WHATS_NEW = [
   // [version, emoji, text] - version 1: the first v2.6 notes, version 2: added since
+  [
+    23,
+    "👥",
+    "<b>Queue box</b>: in online games, see who's queuing (1st, 2nd...) and who's spectating, beside the game. Click a name for their profile, unlock 🔒 to move it or drag its corner to resize it, or turn it off in ⚙ Settings",
+  ],
   [
     22,
     "⚡",
