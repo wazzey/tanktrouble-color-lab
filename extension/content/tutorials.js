@@ -9,7 +9,7 @@ export const WHATS_NEW = [
   [
     24,
     "🔧",
-    "<b>Hotfix</b>: player names no longer flicker to their player number in the online list and the queue box, plus small fixes behind the scenes",
+    "<b>Hotfix</b>: player names no longer flicker to their player number in the online list and the queue box. Small fixes behind the scenes too",
   ],
   [
     23,
