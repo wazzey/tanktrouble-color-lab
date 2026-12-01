@@ -52,10 +52,11 @@ function staffRun() {
         try {
           const ks = Object.keys(STAFF);
           if (ks.length > 3000) {
+            ks.sort((a, b) => STAFF[a][2] - STAFF[b][2]);
             for (const k of ks.slice(0, ks.length - 3000)) {
               delete STAFF[k];
             }
-          }
+          } // (the longest ago looked up go first: player IDs always list lowest first, not oldest)
           localStorage.setItem("ttclStaff", JSON.stringify(STAFF));
         } catch {}
       }, 3000);
