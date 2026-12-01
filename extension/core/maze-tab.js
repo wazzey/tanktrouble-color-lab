@@ -44,6 +44,7 @@ export const SET_ITEMS = {
   setPage: [
     ["online", "🟢 Color Lab online box", "On the left of the lobby"],
     ["lab", "💬 Message Color Lab box", "On the right of the lobby. Your messages are still here in Settings"],
+    ["queue", "👥 Queue box", "Beside the game in online games: who's queuing and spectating"],
     ["gear", "Color Lab in the game's settings box", "Under Server and Quality: on / off, online / offline and maps"],
   ],
 };

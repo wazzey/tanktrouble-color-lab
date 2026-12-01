@@ -103,10 +103,11 @@ if (!window.__ttColorLab) {
     startPresence,
     startTutorialRun,
     startOnline,
+    startGameQueue,
     startAccountSync,
   ];
   if (DEV_BUILD) {
-    steps.push(startAdminPanel, startGameQueue);
+    steps.push(startAdminPanel);
   }
   for (const step of steps) {
     try {

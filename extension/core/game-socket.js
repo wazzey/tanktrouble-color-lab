@@ -326,8 +326,8 @@ export function startGameSocket() {
               } catch {}
             }
           }
-          // DEV: the game's own state (type 26), for the queue box
-          if (DEV_BUILD && typeof ev.data === "string" && ev.data.startsWith('{"_typeId":26')) {
+          // the game's own state (type 26), for the queue box
+          if (typeof ev.data === "string" && ev.data.startsWith('{"_typeId":26')) {
             try {
               noteGameState(JSON.parse(ev.data).gameState);
             } catch {}

@@ -1,10 +1,11 @@
 import { GAME_STATE } from "./garage.js";
 import { loggedInIds } from "./game-socket.js";
+import { isShown } from "./maze-tab.js";
 import { gmTag, staffOf } from "./online.js";
 import { SETTINGS, saveSettings } from "./storage.js";
 import { esc } from "./trophy-counting.js";
 
-// ---------- Who's in your online game (DEV build only) ----------
+// ---------- Who's in your online game ----------
 // A box beside the game while you're in an online game: how many are playing, the queue in the game's own order
 // (1st, 2nd...) and who's spectating, read from the game state the server sends (type 26)
 let gameState = null,
@@ -31,7 +32,7 @@ function populateQueue() {
     gameState = null;
   } // (left the game: the next game sends its own)
   let box = document.getElementById("ttclQueue");
-  if (!SETTINGS.on || !gameState || !canvas) {
+  if (!SETTINGS.on || !isShown("queue") || !gameState || !canvas) {
     if (box) {
       box.remove();
     }
@@ -41,36 +42,52 @@ function populateQueue() {
     box = document.createElement("div");
     box.id = "ttclQueue";
     box.style.cssText =
-      "position:fixed;z-index:50;width:240px;box-sizing:border-box;border-radius:5px;border:1px solid rgba(103,146,166,.47);box-shadow:0 0 12px rgba(103,146,166,.25);background:linear-gradient(rgb(239,247,251),rgb(210,229,238));color:rgb(24,22,26);font:14px Arial;padding:6px 10px 9px;pointer-events:none";
+      "position:fixed;z-index:50;width:240px;box-sizing:border-box;transform-origin:0 0;border-radius:5px;border:1px solid rgba(103,146,166,.47);box-shadow:0 0 12px rgba(103,146,166,.25);background:linear-gradient(rgb(239,247,251),rgb(210,229,238));color:rgb(24,22,26);font:14px Arial;padding:6px 10px 9px;pointer-events:none";
     document.body.appendChild(box);
     box.onmousedown = (e) => {
-      if (e.button !== 0 || e.target.closest("[data-k=lock]") || !e.target.closest("[data-k=tog]")) {
+      const sizing = e.target.closest("[data-k=size]");
+      if (e.button !== 0 || e.target.closest("[data-k=lock]") || !(sizing || e.target.closest("[data-k=tog]"))) {
         return;
       }
       const at = box.getBoundingClientRect();
-      drag = { sx: e.clientX, sy: e.clientY, ox: at.left, oy: at.top, moved: false };
+      drag = {
+        sx: e.clientX,
+        sy: e.clientY,
+        ox: at.left,
+        oy: at.top,
+        scale: SETTINGS.queueScale || 1,
+        sizing,
+        moved: false,
+      };
       e.preventDefault();
-    }; // (unlocked, dragging the header moves it; a click without moving opens or closes it)
+    }; // (unlocked, dragging the header moves it and the corner resizes it; a click without moving opens or closes it)
     box.onclick = (e) => {
       if (e.target.closest("[data-k=lock]")) {
         SETTINGS.queueUnlocked = !SETTINGS.queueUnlocked;
         saveSettings();
         populateQueue();
+        return;
+      }
+      const name = e.target.closest("[data-pid]");
+      if (name) {
+        applyProfile(name);
       }
     };
   }
+  box.style.transform = "scale(" + (SETTINGS.queueScale || 1) + ")";
   // where you put it (kept on screen), otherwise the empty space right of the page (the advert's space) when there's room,
   // otherwise under the right-hand column
   const column = document.getElementById("tertiaryContent"),
     at = (column || canvas).getBoundingClientRect();
+  const shown = box.getBoundingClientRect();
   if (SETTINGS.queuePos) {
-    box.style.left = Math.round(Math.max(0, Math.min(innerWidth - box.offsetWidth, SETTINGS.queuePos.x))) + "px";
-    box.style.top = Math.round(Math.max(0, Math.min(innerHeight - box.offsetHeight, SETTINGS.queuePos.y))) + "px";
-  } else if (innerWidth - at.right >= 240 + 24) {
+    box.style.left = Math.round(Math.max(0, Math.min(innerWidth - shown.width, SETTINGS.queuePos.x))) + "px";
+    box.style.top = Math.round(Math.max(0, Math.min(innerHeight - shown.height, SETTINGS.queuePos.y))) + "px";
+  } else if (innerWidth - at.right >= shown.width + 24) {
     box.style.left = Math.round(at.right + 12) + "px";
     box.style.top = Math.round(at.top) + "px";
   } else {
-    box.style.left = Math.round(innerWidth - 240 - 10) + "px";
+    box.style.left = Math.round(innerWidth - shown.width - 10) + "px";
     box.style.top = Math.round(at.bottom + 10) + "px";
   }
   const mine = new Set(loggedInIds().map(String)),
@@ -89,9 +106,11 @@ function populateQueue() {
       (tag
         ? '<span style="flex:none;min-width:30px;font:13px TankTrouble,Arial;color:rgb(66,93,106)">' + tag + "</span>"
         : "") +
-      '<span title="' +
+      '<span data-pid="' +
+      esc(id) +
+      '" title="Open ' +
       esc(name) +
-      '" style="min-width:0;flex:0 1 auto;font:13px TankTrouble,Arial;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' +
+      '\'s profile" style="cursor:pointer;min-width:0;flex:0 1 auto;font:13px TankTrouble,Arial;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' +
       OUT +
       '">' +
       esc(name) +
@@ -153,6 +172,10 @@ function populateQueue() {
         " inactive connections</div>";
     }
   }
+  if (unlocked) {
+    h +=
+      '<span data-k="size" title="Drag to make it bigger or smaller" style="position:absolute;right:1px;bottom:0;pointer-events:auto;cursor:nwse-resize;font:12px Arial;color:rgb(66,93,106);user-select:none">◢</span>';
+  }
   if (box.__h !== h) {
     const scrolled = [...box.querySelectorAll("[data-k=list]")].map((list) => list.scrollTop);
     box.__h = h;
@@ -161,6 +184,27 @@ function populateQueue() {
       list.scrollTop = scrolled[i] || 0;
     }); // (a list keeps its place when someone joins or leaves)
   }
+}
+
+// A player's profile card, the game's own: opened through an invisible clickable tank picture of theirs at the name,
+// the way the game's tank pictures open it
+function applyProfile(name) {
+  const at = name.getBoundingClientRect(),
+    icon = document.createElement("tank-icon");
+  icon.setAttribute("interactive", "");
+  icon.setAttribute("data-player-id", name.dataset.pid);
+  icon.style.cssText =
+    "position:fixed;opacity:0;pointer-events:none;left:" +
+    Math.round(at.left) +
+    "px;top:" +
+    Math.round(at.top - 10) +
+    "px";
+  document.body.appendChild(icon);
+  const picture = icon.querySelector("canvas");
+  if (picture) {
+    picture.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  }
+  setTimeout(() => icon.remove(), 1000);
 }
 
 export function startGameQueue() {
@@ -174,7 +218,11 @@ export function startGameQueue() {
       drag.moved = true;
     } // (a press that moves is never a click, locked or not)
     if (drag.moved && SETTINGS.queueUnlocked === true) {
-      SETTINGS.queuePos = { x: drag.ox + dx, y: drag.oy + dy };
+      if (drag.sizing) {
+        SETTINGS.queueScale = Math.round(Math.max(0.7, Math.min(1.6, drag.scale + (dx + dy) / 480)) * 100) / 100;
+      } else {
+        SETTINGS.queuePos = { x: drag.ox + dx, y: drag.oy + dy };
+      }
       populateQueue();
     }
   });
@@ -182,7 +230,7 @@ export function startGameQueue() {
     if (!drag) {
       return;
     }
-    if (!drag.moved) {
+    if (!drag.moved && !drag.sizing) {
       SETTINGS.queueShut = !SETTINGS.queueShut;
     }
     drag = null;
