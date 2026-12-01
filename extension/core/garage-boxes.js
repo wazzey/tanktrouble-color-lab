@@ -10,6 +10,7 @@ import {
   FOLDER_GAME,
   FOLDER_GROUP0,
   FOLDER_LAB,
+  FOLDER_PRE,
   GARAGE_ART,
   GARAGE_PICS,
   bgActive,
@@ -203,6 +204,7 @@ export function getBox15() {
 }
 
 // ---------- Box folders in the garage ----------
+const PRE_GROUP = BOX_GROUPS.find((x) => x.root); // Pre-release, a folder beside Original and Custom
 const boxFolder = () => {
   const f = SETTINGS.boxFolder;
   if (!f || f === "all") {
@@ -214,7 +216,10 @@ export function folderTarget(id) {
   id = +id;
   const f = boxFolder();
   if (id === FOLDER_BACK) {
-    return f.startsWith("lab:") ? "lab" : "root";
+    return f.startsWith("lab:") && f !== "lab:" + PRE_GROUP.id ? "lab" : "root";
+  }
+  if (id === FOLDER_PRE) {
+    return "lab:" + PRE_GROUP.id;
   }
   if (id === FOLDER_GAME) {
     return "game";
@@ -258,7 +263,9 @@ function folderBoxPic(id) {
         ? ["Original", "📦", null, false]
         : id === FOLDER_LAB
           ? ["Custom", "✦", folderBase2 ? null : "#4f5cff", false]
-          : [gr.name, gr.icon, gr.color || "#4f5cff", false];
+          : id === FOLDER_PRE
+            ? [PRE_GROUP.name, PRE_GROUP.icon, PRE_GROUP.color, false]
+            : [gr.name, gr.icon, gr.color || "#4f5cff", false];
   const c = document.createElement("canvas");
   c.width = 560;
   c.height = 280;
@@ -345,9 +352,14 @@ async function boxFolderOut(res, json, g, changed) {
   let boxes;
   if (f === "root") {
     boxes = [folderBox(FOLDER_GAME), folderBox(FOLDER_LAB)];
+    if (g.boxes.some((b) => isLabBoxId(b.id) && groupOfBox(b.id) === PRE_GROUP.id)) {
+      boxes.push(folderBox(FOLDER_PRE));
+    } // (only a copy that has the pre-release boxes sees their folder)
   } else if (f === "lab") {
     boxes = BOX_GROUPS.map((gr, i) =>
-      g.boxes.some((b) => isLabBoxId(b.id) && groupOfBox(b.id) === gr.id) ? folderBox(FOLDER_GROUP0 + i) : null,
+      !gr.root && g.boxes.some((b) => isLabBoxId(b.id) && groupOfBox(b.id) === gr.id)
+        ? folderBox(FOLDER_GROUP0 + i)
+        : null,
     ).filter(Boolean);
   } else {
     boxes = g.boxes.filter((b) => boxInFolder(b.id, f));
@@ -401,8 +413,7 @@ export function syncGarageBack() {
     b.addEventListener("click", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
-      const f = boxFolder();
-      openBoxFolder(f.startsWith("lab:") ? "lab" : "root");
+      openBoxFolder(folderTarget(FOLDER_BACK)); // (Pre-release goes back to the folders, not into Custom)
     });
     all.parentNode.insertBefore(b, all);
   }
@@ -410,7 +421,7 @@ export function syncGarageBack() {
     f = boxFolder(),
     show = !!pid && garageAllOn(pid) && f !== "root";
   b.style.visibility = show ? "" : "hidden"; // (its space is kept, so the buttons before it never move)
-  const up = f.startsWith("lab:") ? "Custom" : "the folders";
+  const up = folderTarget(FOLDER_BACK) === "lab" ? "Custom" : "the folders";
   const txt = "← Back";
   if (b.textContent !== txt) {
     b.textContent = txt;

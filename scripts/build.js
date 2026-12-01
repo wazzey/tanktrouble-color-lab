@@ -6,7 +6,7 @@
 //
 // The public zip is reproducible: the same commit always gives the same bytes.
 
-import { watch } from "node:fs";
+import { existsSync, watch } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { zipSync } from "fflate";
@@ -44,6 +44,21 @@ const readManifest = async () => {
   return manifest;
 };
 
+// The DEV build adds extension/prerelease/ (Pre-release items, kept out of GitHub and the public zip) when it's there
+const PRERELEASE = path.join(SOURCE, "prerelease", "prerelease.js");
+const readPrerelease = {
+  name: "prerelease",
+  setup(build) {
+    build.onLoad({ filter: /[\\/]extension[\\/]content\.js$/ }, async (args) => {
+      let contents = await readFile(args.path, "utf8");
+      if (isDev && existsSync(PRERELEASE)) {
+        contents += '\nimport "./prerelease/prerelease.js";\n';
+      }
+      return { contents, loader: "js" };
+    });
+  },
+};
+
 const readFiles = async () => {
   const result = await Bun.build({
     entrypoints: SCRIPTS.map((name) => path.join(SOURCE, name)),
@@ -52,6 +67,7 @@ const readFiles = async () => {
     minify: !isDev,
     sourcemap: isDev ? "inline" : "none",
     define: { DEV_BUILD: String(isDev) },
+    plugins: [readPrerelease],
   });
   if (!result.success) {
     throw new AggregateError(result.logs, "The build failed");
@@ -68,6 +84,9 @@ const readFiles = async () => {
     }
   }
   for (const file of await listFiles("art")) {
+    if (!isDev && path.basename(file).startsWith("pre-")) {
+      continue;
+    } // (Pre-release pictures stay in the DEV copy: beta copies get them sent online)
     files[file] = await readFile(path.join(SOURCE, file));
   }
   return files;

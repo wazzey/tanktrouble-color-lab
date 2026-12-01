@@ -12,9 +12,20 @@ export const WHATS_NEW = [
     "<b>Hotfix</b>: player names no longer flicker to their player number in the online list and the queue box. Small fixes behind the scenes too",
   ],
   [
+    24,
+    "👥",
+    "<b>Queue box</b>: now one of the boxes on the right, under Message Color Lab, so it never covers the game or the ads. A compact header with the counts, a ⚙ to turn tank pictures and chat tags on or off, YOU next to your own tanks, and profile cards that open smoothly",
+  ],
+  [
+    24,
+    "💬",
+    "<b>Chat tags</b>: in online games, [1st], [2nd]... or [Spec] after a player's name when they chat. Turn them off in the queue box's ⚙",
+  ],
+  [24, "🚪", "<b>Garage</b>: always opens on the folders (Original / Custom) instead of the last folder you were in"],
+  [
     23,
     "👥",
-    "<b>Queue box</b>: in online games, see who's queuing (1st, 2nd...) and who's spectating, beside the game. Click a name for their profile, unlock 🔒 to move it or drag its corner to resize it, or turn it off in ⚙ Settings",
+    "<b>Queue box</b>: in online games, see who's queuing (1st, 2nd...) and who's spectating, beside the game. Click a name for their profile, or turn it off in ⚙ Settings",
   ],
   [
     22,

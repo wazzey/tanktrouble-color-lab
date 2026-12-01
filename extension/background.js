@@ -209,6 +209,34 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ key: m.key, adm: m.adm && typeof m.adm === "object" ? m.adm : undefined }),
     };
+  } else if (DEV_BUILD && m.op === "ownerup" && /^[0-9a-f]{64}$/.test(String(m.key || "")) && m.up) {
+    // the owner's DEV copy sending a box as finished pictures, for beta testers
+    url = SHARE_BASE + "/v1/owner/upload";
+    opt = {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: m.key, up: m.up }),
+    };
+  } else if (
+    m.op === "opic" &&
+    /^(obox|oitem)\/[a-z0-9-]{1,48}(\.(icon|side|parts))?\.png\?v=\d{1,15}$/.test(String(m.name || ""))
+  ) {
+    // a picture of a box sent online, given back as a data address
+    fetch(SHARE_BASE + "/v1/" + m.name)
+      .then(async (r) => {
+        if (!r.ok) {
+          reply({ ok: false });
+          return;
+        }
+        const bytes = new Uint8Array(await r.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 8192) {
+          bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        }
+        reply({ ok: true, data: { url: "data:image/png;base64," + btoa(bin) } });
+      })
+      .catch(() => reply({ ok: false }));
+    return true;
   } else if (DEV_BUILD && m.op === "alerts" && /^[0-9a-f]{64}$/.test(String(m.key || ""))) {
     // the owner's copy: recent server alerts
     url = SHARE_BASE + "/v1/alerts";
@@ -276,7 +304,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     opt = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key: m.key, keys: m.keys }),
+      body: JSON.stringify({ key: m.key, keys: m.keys, ol: m.ol === true || undefined }),
     };
   } else if ((m.op === "report" || m.op === "vstart" || m.op === "vcheck") && pid) {
     // report a shared look / prove a tank is yours

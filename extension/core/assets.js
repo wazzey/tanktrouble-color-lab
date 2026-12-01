@@ -18,7 +18,11 @@ export function getAssetMap() {
     return assetMapPromise;
   }
   assetMapPromise = (async () => {
-    const s = [...document.scripts].find((x) => /\/build\/js\/index-[^/]+\.js/.test(x.src));
+    const readBundle = () => [...document.scripts].find((x) => /\/build\/js\/index-[^/]+\.js/.test(x.src));
+    if (!readBundle() && document.readyState === "loading") {
+      await new Promise((done) => document.addEventListener("DOMContentLoaded", done, { once: true }));
+    } // (asked for before the page's script tags are read, e.g. by Laika's dog as soon as the settings load)
+    const s = readBundle();
     if (!s) {
       throw new Error("game bundle not found");
     }

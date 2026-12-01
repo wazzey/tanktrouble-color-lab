@@ -28,7 +28,10 @@ import {
   CUSTOM_ICONS,
   HEAVEN_BOX_PIC,
   SIDE_ART,
+  SIDE_PARTS,
+  STYLED_PICS,
   UNUSED_ITEMS,
+  applySideParts,
   buildGalaxyArt,
   buildPaintPatterns,
   customReq,
@@ -69,6 +72,7 @@ import {
   picCacheSave,
   wornIcon,
 } from "./garage-boxes.js";
+import { ONLINE_ITEMS, ONLINE_PAINTS, readOnlineArt } from "./online-boxes.js";
 import { renderPalette } from "./palette.js";
 import { PLAYER_COLOR_MAP, SETTINGS } from "./storage.js";
 import { MASK_FIT, cropCanvas, sakuraBoxPic, sakuraSprites, shadowArt, themedBoxPic } from "./trophy-art.js";
@@ -216,7 +220,7 @@ export function customTitle(key) {
 // picture came back from the saved copy draws it again rather than showing the worn picture cropped
 export const drawsOwnShelf = (key) =>
   BACKER_VARIANTS[key] !== undefined ||
-  /^(sh|gx|hv|hk|ho|op|cu)-a-|^(sh|gx)-haz(mat|hose)$|^(lr|th)-/.test(key) ||
+  /^(sh|gx|hv|hk|ho|op|cu)-a-|^(sh|gx)-haz(mat|hose)$|^(lr|th|bw|hh|hl)-/.test(key) ||
   customBoxByPrefix(key) !== undefined;
 // A game item's own shelf picture (front-on, as the game's boxes show it) painted the way its worn picture was. It is
 // placed as if it were the worn picture, so a pattern comes out the size and place it has on the tank instead of
@@ -474,6 +478,32 @@ function drawCustomArt(key) {
   if (customReq[key]) {
     return customReq[key];
   }
+  if (ONLINE_ITEMS[key]) {
+    // an item or paint sent online (a beta copy's Pre-release box): its pictures as they were sent
+    const paint = ONLINE_ITEMS[key].slot === "paint";
+    customReq[key] = readOnlineArt(key)
+      .then(async ({ art, icon }) => {
+        const [img, ic] = await Promise.all([art ? loadImg(art) : null, icon ? loadImg(icon) : null]);
+        if (!img) {
+          return null;
+        }
+        const c = document.createElement("canvas");
+        c.width = paint ? 400 : 640;
+        c.height = paint ? 240 : 384;
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        if (!paint) {
+          CUSTOM_ICONS[key] = ic || null;
+        }
+        CUSTOM_ART[key] = c;
+        afterCustomArt(key);
+        return c;
+      })
+      .catch(() => null)
+      .finally(() => {
+        delete customReq[key];
+      });
+    return customReq[key];
+  }
   const gamePaint = /^gp(\d+)$/.exec(key);
   if (BACKER_CAMO[key] || gamePaint) {
     // the game's Emerald camo (Backer box) recoloured, or one of the game's pattern paints as it is (gp42, for Backer
@@ -632,13 +662,14 @@ function drawCustomArt(key) {
     return customReq[key];
   }
   const styled =
-    /^(sh|gx|hv|hk|ho|op|cu)-a-([a-z]+\d+)$/.exec(key) || /^(?:lr|th)-(sh|gx|hv|hk|ho|op|cu|ox|og|silver)$/.exec(key);
+    /^(sh|gx|hv|hk|ho|op|cu)-a-([a-z]+\d+)$/.exec(key) ||
+    /^(?:lr|th|bw|hh|hl)-(sh|gx|hv|hk|ho|op|cu|ox|og|silver)$/.exec(key);
   if (styled) {
-    // a game accessory in Shadow / Cosmic / Heavenly / Hacker / Holo / Cursed / onyx style (a Laurel: the game's Laurel
-    // Wreath; a Crown of Thorns: Color Lab's own picture, whose shelf picture is already front-on)
+    // a game accessory in Shadow / Cosmic / Heavenly / Hacker / Holo / Cursed / onyx style, or an item with Color Lab's
+    // own pictures (STYLED_PICS), whose shelf picture is already front-on
     const kind = styled[1],
       item = styled[2] || "turret50",
-      thorns = key.startsWith("th-"),
+      own = STYLED_PICS[key.slice(0, 2)],
       paint = (pic, width, height) => {
         if (kind !== "silver") {
           return restyleAcc(pic, kind, width, height);
@@ -651,13 +682,13 @@ function drawCustomArt(key) {
       };
     customReq[key] = getAssetMap()
       .then(async (map) => {
-        const u = thorns ? "ttcl-art:6f180710f2f4.webp" : map["acc640/" + item] || map["accessories/" + item],
-          iconUrl = thorns ? "ttcl-art:526462e10445.webp" : map["accIcon/" + item],
+        const u = own ? own[0] : map["acc640/" + item] || map["accessories/" + item],
+          iconUrl = own ? own[1] : map["accIcon/" + item],
           [img, ic] = await Promise.all([u ? loadImg(u) : null, iconUrl ? loadImg(iconUrl) : null]);
         if (!img) {
           return null;
         }
-        if (thorns) {
+        if (own) {
           CUSTOM_ICONS[key] = ic ? paint(ic, ic.naturalWidth, ic.naturalHeight) : null;
         } else {
           CUSTOM_ICONS[key] = ic ? readShelfLike(ic, img, paint) : null;
@@ -1395,10 +1426,13 @@ export function afterCustomArt(key) {
     } catch {}
   } // its own side view, drawn now (before anything shows it)
   else if (GX_PAINT[key] && SIDE_ART[key] && CUSTOM_ART[key] && !CUSTOM_ART[key].__side) {
-    loadImg(SIDE_ART[key]).then((im) => {
+    Promise.all([loadImg(SIDE_ART[key]), SIDE_PARTS[key] && loadImg(SIDE_PARTS[key])]).then(([im, parts]) => {
       if (!im) {
         return;
       } // its own side-view picture, used as the game uses its own
+      if (parts) {
+        applySideParts(key, parts);
+      }
       const t = MAZE_TILE[key],
         c = document.createElement("canvas");
       c.width = (t && t.width) || 640;
@@ -2083,13 +2117,13 @@ export function startCustomBoxArt() {
         "0x0c101c",
       ],
     },
-    // Testing: items before they're out (Laurel Wreaths, Crowns of Thorns). Only DEV and beta copies the admin lets in
+    // Pre-release: items before they're out, for beta copies (sent online) and the DEV copy
     {
       id: "testing",
-      name: "Testing",
+      name: "Pre-release",
       picFn: () => themedBoxPic("testing"),
       items: "testing",
-      paints: [],
+      paints: ONLINE_PAINTS,
     },
     // Community: items players made themselves, approved by the Color Lab team (they come from the server)
     {

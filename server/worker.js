@@ -193,6 +193,15 @@ async function ensureTables(env) {
     env.DB.prepare(
       "CREATE TABLE IF NOT EXISTS box_state (box TEXT PRIMARY KEY, state TEXT NOT NULL, at INTEGER NOT NULL)",
     ), // (a Color Lab box not out yet: "beta" for beta copies, "live" for everyone)
+    env.DB.prepare(
+      "CREATE TABLE IF NOT EXISTS online_boxes (box TEXT PRIMARY KEY, name TEXT NOT NULL, pic TEXT NOT NULL, at INTEGER NOT NULL, info TEXT)",
+    ), // (a box sent from the owner's DEV copy as finished pictures, so testers get it without an update)
+    env.DB.prepare(
+      "CREATE TABLE IF NOT EXISTS online_items (key TEXT PRIMARY KEY, box TEXT NOT NULL, slot TEXT NOT NULL, name TEXT NOT NULL, art TEXT NOT NULL, icon TEXT NOT NULL, at INTEGER NOT NULL, info TEXT)",
+    ), // (an item's worn and shelf pictures, or a paint's picture and its settings)
+    env.DB.prepare(
+      "CREATE TABLE IF NOT EXISTS online_pics (item TEXT NOT NULL, part TEXT NOT NULL, pic TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (item, part))",
+    ), // (a paint's other pictures: its side view and its picture for each part)
     env.DB.prepare("CREATE TABLE IF NOT EXISTS blocked (hash TEXT PRIMARY KEY, until INTEGER NOT NULL)"),
     env.DB.prepare(
       "CREATE TABLE IF NOT EXISTS quarantine (hash TEXT PRIMARY KEY, grp TEXT NOT NULL, why TEXT NOT NULL, at INTEGER NOT NULL)",
@@ -321,7 +330,12 @@ async function ensureTables(env) {
   } catch {} // (teams made before Pause existed)
   try {
     await env.DB.prepare("ALTER TABLE presence ADD COLUMN inv INTEGER").run();
-  } catch {} // (invisible: not shown or counted for other players; the owner still sees it) // (which copy of Color Lab sent a report: only the owner sees who)
+  } catch {}
+  for (const t of ["online_boxes", "online_items"]) {
+    try {
+      await env.DB.prepare("ALTER TABLE " + t + " ADD COLUMN info TEXT").run();
+    } catch {}
+  } // (made before boxes sent online carried their plain colours and paints their settings) // (invisible: not shown or counted for other players; the owner still sees it) // (which copy of Color Lab sent a report: only the owner sees who)
   try {
     await env.DB.prepare("ALTER TABLE logged ADD COLUMN away INTEGER").run();
   } catch {} // (in the lobby with the tab in the background for a while: offline for other players, the owner still sees it)
@@ -1132,6 +1146,65 @@ const readKeyHashes = (keys) =>
       .slice(0, 8)
       .map(sha256),
   ); // (a copy's accounts' own keys, as the hashes they're proven with)
+// The boxes sent as pictures that this copy may see (a box switched on for it that the owner has sent): their names,
+// plain colours and items, each with when it was sent, without pictures. Asked for once each time a copy's page loads
+// when the boxes sent online last changed (a copy asks for their list again when this moves)
+async function readOnlineAt(env, shown) {
+  if (!shown.length) {
+    return 0;
+  }
+  const marks = shown.map(() => "?").join(",");
+  const row = await env.DB.prepare(
+    "SELECT MAX(at) AS at FROM (SELECT at FROM online_boxes WHERE box IN (" +
+      marks +
+      ") UNION ALL SELECT at FROM online_items WHERE box IN (" +
+      marks +
+      "))",
+  )
+    .bind(...shown, ...shown)
+    .first();
+  return (row && row.at) || 0;
+}
+async function readOnlineBoxes(env, shown) {
+  if (!shown.length) {
+    return [];
+  }
+  const marks = shown.map(() => "?").join(","),
+    [boxes, items, pics] = await env.DB.batch([
+      env.DB.prepare("SELECT box, name, at, info FROM online_boxes WHERE box IN (" + marks + ")").bind(...shown),
+      env.DB.prepare("SELECT key, box, slot, name, at, info FROM online_items WHERE box IN (" + marks + ")").bind(
+        ...shown,
+      ),
+      env.DB.prepare(
+        "SELECT p.item, p.part, p.at FROM online_pics p JOIN online_items i ON i.key = p.item WHERE i.box IN (" +
+          marks +
+          ")",
+      ).bind(...shown),
+    ]);
+  const parse = (v) => {
+    try {
+      return v ? JSON.parse(v) : null;
+    } catch {
+      return null;
+    }
+  };
+  return (boxes.results || []).map((b) => ({
+    box: b.box,
+    name: b.name,
+    at: b.at,
+    info: parse(b.info),
+    items: (items.results || [])
+      .filter((it) => it.box === b.box)
+      .map((it) => ({
+        key: it.key,
+        slot: it.slot,
+        name: it.name,
+        at: it.at,
+        info: parse(it.info),
+        pics: Object.fromEntries((pics.results || []).filter((p) => p.item === it.key).map((p) => [p.part, p.at])),
+      })),
+  }));
+}
 async function readBeta(env, kh, keyHashes = []) {
   if (await env.DB.prepare("SELECT 1 FROM beta_copies WHERE hash = ?").bind(kh).first()) {
     return true;
@@ -3570,6 +3643,9 @@ async function adminApi(env, ctx, req, url) {
       trusted: (await q("SELECT hash FROM trusted")).map((r) => r.hash),
       beta: (await q("SELECT hash FROM beta_copies")).map((r) => r.hash),
       boxStates: await q("SELECT box, state, at FROM box_state ORDER BY at DESC"),
+      onlineBoxes: await q(
+        "SELECT b.box, b.name, b.at, b.info, (SELECT COUNT(*) FROM online_items i WHERE i.box = b.box) AS items, (SELECT COUNT(*) FROM online_pics p JOIN online_items i ON i.key = p.item WHERE i.box = b.box) AS pics FROM online_boxes b",
+      ),
       betaPlayers: await q(
         "SELECT b.pid, b.at, n.name, (SELECT COUNT(*) FROM beta_copies c WHERE c.pid = b.pid) AS copies FROM beta_players b LEFT JOIN names n ON n.pid = b.pid ORDER BY b.at DESC",
       ),
@@ -4030,11 +4106,50 @@ async function adminApi(env, ctx, req, url) {
 }
 const ADMIN_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Color Lab admin</title>
 <style>body{font:14px system-ui,Arial;margin:16px;background:#14161a;color:#e8e8ea}h2{margin:18px 0 6px;font-size:16px}table{border-collapse:collapse;width:100%;max-width:1100px}td,th{border-bottom:1px solid #2c3036;padding:4px 6px;text-align:left;vertical-align:top;font-size:13px}
-code{font-size:12px;color:#9fc3ff}button{background:#3b6fd8;color:#fff;border:0;border-radius:4px;padding:3px 8px;cursor:pointer;margin:1px}button.r{background:#b8323a}input{background:#0d0f12;color:#fff;border:1px solid #444;padding:5px;border-radius:4px;width:280px;max-width:100%}.dim{color:#9aa0a8}.ok{color:#5ccf7a}.bad{color:#ff7a6b}.wrap{overflow-x:auto}</style></head>
-<body><h1 style="font-size:18px">Color Lab look server: admin</h1><p>Admin key: <input id="tok" type="password" placeholder="your ADMIN_TOKEN"> <button id="use">Use</button> <button id="ref">Refresh</button> <span id="msg" class="dim"></span></p><div id="out"></div>
+code{font-size:12px;color:#9fc3ff}button{background:#3b6fd8;color:#fff;border:0;border-radius:4px;padding:3px 8px;cursor:pointer;margin:1px}button.r{background:#b8323a}input{background:#0d0f12;color:#fff;border:1px solid #444;padding:5px;border-radius:4px;width:280px;max-width:100%}.dim{color:#9aa0a8}.ok{color:#5ccf7a}.bad{color:#ff7a6b}.wrap{overflow-x:auto}#tabs{position:sticky;top:0;z-index:5;background:#14161a;display:flex;gap:4px;overflow-x:auto;padding:6px 0;border-bottom:1px solid #2c3036;scrollbar-width:none}#tabs button{background:#23272e;color:#c9ced6;white-space:nowrap;padding:6px 10px;font-size:14px}#tabs button.on{background:#3b6fd8;color:#fff}#tabs:empty{display:none}@media (max-width:600px){body{margin:10px}button{padding:7px 11px;font-size:14px}h1{font-size:16px!important}}</style></head>
+<body><h1 style="font-size:18px">Color Lab look server: admin</h1><p><span id="keyBox">Admin key: <input id="tok" type="password" placeholder="your ADMIN_TOKEN"> <button id="use">Use</button> </span><button id="ref">↻ Refresh</button> <button id="phone">📱 Open on phone</button> <button id="keyShow">🔑 Key</button> <span id="msg" class="dim"></span></p><div id="tabs"></div><div id="find" style="margin:8px 0 0"></div><div id="qr" style="display:none;margin:8px 0"></div><div id="out"></div>
 <script>
-const $=id=>document.getElementById(id);let T='';try{T=localStorage.getItem('ttcl_admin')||'';$('tok').value=T}catch(e){}
-$('use').onclick=()=>{T=$('tok').value.trim();try{localStorage.setItem('ttcl_admin',T)}catch(e){}load()};$('ref').onclick=()=>load();
+const $=id=>document.getElementById(id);let T='';try{if(location.hash.startsWith('#k=')){localStorage.setItem('ttcl_admin',decodeURIComponent(location.hash.slice(3)))}}catch(e){}history.replaceState(null,'',location.pathname);try{T=localStorage.getItem('ttcl_admin')||'';$('tok').value=T}catch(e){}
+// QR code (byte mode, low error correction, versions 1 to 8, mask 0) as rows of true/false
+function qrRows(text){const data=[...new TextEncoder().encode(text)];const ECC=[0,7,10,15,20,26,18,20,24,30],BLK=[0,1,1,1,1,1,2,2,2,2];
+const raw=v=>{let r=(16*v+128)*v+64;if(v>=2){const n=Math.floor(v/7)+2;r-=(25*n-10)*n-55;if(v>=7)r-=36}return r};
+let ver=1;while(ver<=8&&Math.floor(raw(ver)/8)-ECC[ver]*BLK[ver]<data.length+2)ver++;if(ver>8)return null;
+const cap=Math.floor(raw(ver)/8)-ECC[ver]*BLK[ver];const bits=[];const put=(val,len)=>{for(let i=len-1;i>=0;i--)bits.push((val>>>i)&1)};
+put(4,4);put(data.length,8);for(const b of data)put(b,8);put(0,Math.min(4,cap*8-bits.length));while(bits.length%8)bits.push(0);
+const words=[];for(let i=0;i<bits.length;i+=8){let w=0;for(let j=0;j<8;j++)w=(w<<1)|bits[i+j];words.push(w)}for(let p=0;words.length<cap;p^=1)words.push(p?0x11:0xEC);
+const mul=(x,y)=>{let z=0;for(let i=7;i>=0;i--){z=(z<<1)^((z>>>7)*0x11D);z^=((y>>>i)&1)*x}return z};
+const deg=ECC[ver];const gen=new Array(deg).fill(0);gen[deg-1]=1;let root=1;for(let i=0;i<deg;i++){for(let j=0;j<deg;j++){gen[j]=mul(gen[j],root);if(j+1<deg)gen[j]^=gen[j+1]}root=mul(root,2)}
+const rem=d=>{const r=new Array(deg).fill(0);for(const b of d){const f=b^r.shift();r.push(0);for(let i=0;i<deg;i++)r[i]^=mul(gen[i],f)}return r};
+const nb=BLK[ver],total=Math.floor(raw(ver)/8),shortLen=Math.floor(total/nb),nShort=nb-total%nb;const blocks=[];let k=0;
+for(let i=0;i<nb;i++){const len=shortLen-deg+(i<nShort?0:1);const d=words.slice(k,k+len);k+=len;const e=rem(d);if(i<nShort)d.push(0);blocks.push(d.concat(e))}
+const out=[];for(let i=0;i<blocks[0].length;i++)for(let j=0;j<nb;j++)if(i!==shortLen-deg||j>=nShort)out.push(blocks[j][i]);
+const size=ver*4+17;const m=[],fn=[];for(let i=0;i<size;i++){m.push(new Array(size).fill(false));fn.push(new Array(size).fill(false))}
+const set=(x,y,on)=>{m[y][x]=on;fn[y][x]=true};
+for(let i=0;i<size;i++){set(6,i,i%2===0);set(i,6,i%2===0)}
+const finder=(cx,cy)=>{for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){const d=Math.max(Math.abs(dx),Math.abs(dy)),x=cx+dx,y=cy+dy;if(x>=0&&x<size&&y>=0&&y<size)set(x,y,d!==2&&d!==4)}};
+finder(3,3);finder(size-4,3);finder(3,size-4);
+if(ver>1){const n=Math.floor(ver/7)+2,step=Math.ceil((ver*4+4)/(n*2-2))*2;const pos=[6];for(let p=size-7;pos.length<n;p-=step)pos.splice(1,0,p);
+for(let i=0;i<n;i++)for(let j=0;j<n;j++){if((i===0&&j===0)||(i===0&&j===n-1)||(i===n-1&&j===0))continue;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++)set(pos[i]+dx,pos[j]+dy,Math.max(Math.abs(dx),Math.abs(dy))!==1)}}
+let fb=(1<<3)|0;let r=fb;for(let i=0;i<10;i++)r=(r<<1)^((r>>>9)*0x537);fb=((fb<<10)|r)^0x5412;
+for(let i=0;i<=5;i++)set(8,i,((fb>>>i)&1)===1);set(8,7,((fb>>>6)&1)===1);set(8,8,((fb>>>7)&1)===1);set(7,8,((fb>>>8)&1)===1);
+for(let i=9;i<15;i++)set(14-i,8,((fb>>>i)&1)===1);for(let i=0;i<8;i++)set(size-1-i,8,((fb>>>i)&1)===1);for(let i=8;i<15;i++)set(8,size-15+i,((fb>>>i)&1)===1);set(8,size-8,true);
+if(ver>=7){let v=ver;for(let i=0;i<12;i++)v=(v<<1)^((v>>>11)*0x1F25);const vb=(ver<<12)|v;for(let i=0;i<18;i++){const bit=((vb>>>i)&1)===1,a=size-11+i%3,b=Math.floor(i/3);set(a,b,bit);set(b,a,bit)}}
+let bi=0;for(let right=size-1;right>=1;right-=2){if(right===6)right=5;for(let vert=0;vert<size;vert++)for(let j=0;j<2;j++){const x=right-j,up=((right+1)&2)===0,y=up?size-1-vert:vert;
+if(!fn[y][x]&&bi<out.length*8){m[y][x]=((out[bi>>>3]>>>(7-(bi&7)))&1)===1;bi++}if(!fn[y][x]&&(x+y)%2===0)m[y][x]=!m[y][x]}}
+return m}
+$('phone').onclick=()=>{const box=$('qr');if(box.style.display!=='none'){box.style.display='none';box.innerHTML='';return}if(!T){$('msg').textContent='enter the admin key first';return}const rows=qrRows(location.origin+'/admin#k='+encodeURIComponent(T));if(!rows){$('msg').textContent='the key is too long for a QR code';return}const n=rows.length,px=6,c=document.createElement('canvas');c.width=c.height=(n+8)*px;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#000';rows.forEach((row,y)=>row.forEach((on,x)=>{if(on)g.fillRect((x+4)*px,(y+4)*px,px,px)}));box.innerHTML='<p class="dim">Scan with your iPhone camera: the admin page opens there with your key saved. Anyone who sees this code can use the admin page, so hide it once scanned.</p>';box.appendChild(c);const hide=document.createElement('button');hide.textContent='Hide';hide.onclick=()=>$('phone').click();box.appendChild(document.createElement('br'));box.appendChild(hide);box.style.display='';setTimeout(()=>{if(box.contains(c))$('phone').click()},60000)};
+
+$('use').onclick=()=>{T=$('tok').value.trim();try{localStorage.setItem('ttcl_admin',T)}catch(e){}load()};
+const showKey=on=>{$('keyBox').style.display=on?'':'none';$('keyShow').style.display=on?'none':''};showKey(!T);$('keyShow').onclick=()=>showKey(true);
+const TABS=[['overview','📊 Overview'],['players','👥 Players'],['beta','🧪 Beta'],['moderation','🛡 Moderation'],['looks','🎨 Looks'],['announce','📢 Announce']];
+const TAB_OF=[['Online now','players'],['Offline','players'],['Players on','players'],['Copies of','players'],['Beta players','beta'],['Boxes not out','beta'],['Offensive','moderation'],['On hold','moderation'],['Reported','moderation'],['Hidden','moderation'],['Banned','moderation'],['Removed by','moderation'],['Latest shared','looks'],['Latest look','looks'],['Most changed','looks'],['Send an announcement','announce'],['Message for players','announce'],['Forum','announce']];
+let tab='overview';try{tab=localStorage.getItem('ttcl_admin_tab')||'overview'}catch(e){}
+function tabify(){const out=$('out'),groups={};let cur='overview';for(const n of [...out.childNodes]){const head=n.nodeType===1?(n.tagName==='H2'?n:n.querySelector(':scope > h2')):null;if(head){const hit=TAB_OF.find(([k])=>head.textContent.includes(k));cur=hit?hit[1]:'overview'}(groups[cur]=groups[cur]||[]).push(n)}
+out.innerHTML='';for(const [k] of TABS){const div=document.createElement('div');div.dataset.tab=k;div.style.display=k===tab?'':'none';for(const n of groups[k]||[])div.appendChild(n);out.appendChild(div)}
+const f=$('flt');$('find').innerHTML='';if(f)$('find').appendChild(f);
+$('tabs').innerHTML=TABS.map(([k,t])=>'<button data-t="'+k+'"'+(k===tab?' class="on"':'')+'>'+t+'</button>').join('')}
+$('tabs').onclick=ev=>{const b=ev.target.closest('button[data-t]');if(!b)return;tab=b.dataset.t;try{localStorage.setItem('ttcl_admin_tab',tab)}catch(e){}for(const div of $('out').children)div.style.display=div.dataset.tab===tab?'':'none';for(const x of $('tabs').children)x.className=x.dataset.t===tab?'on':'';scrollTo(0,0)};
+$('ref').onclick=()=>load();
 const api=(p,o)=>fetch(p,Object.assign({},o||{},{headers:{'x-admin':T,'Content-Type':'application/json'}})).then(r=>r.json());
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);const when=t=>t?new Date(t).toLocaleString():'';
 const nameCell=a=>a.name?esc(a.name)+(a.guest?' <span class="dim">(guest)</span>':''):btn('who','who?',a);
@@ -4044,15 +4159,16 @@ const okLink=u=>{try{const x=new URL(u);if(x.protocol!=='https:')return false;re
 function bcPrev(){const P=$('bcPrev');if(!P)return;const t=$('bcT').value,b=$('bcB').value,l=$('bcL').value.trim(),lt=$('bcLT').value.trim()||'Open';$('bcTn').textContent=t.length+'/120';$('bcBn').textContent=b.length+'/3000';
  const lw=l&&!okLink(l)?'<div style="color:#ff7a6b;font-size:12px;margin-top:4px">This link will not show: it must start with https:// and go to your GitHub, tanktrouble.com or Discord.</div>':'';
  P.innerHTML='<div style="width:310px;background:#101626;color:#e9edf7;border:2px solid #3f78ff;border-radius:9px;box-shadow:0 6px 18px rgba(0,0,0,.55);font:13px/1.45 Arial,sans-serif;overflow:hidden"><div style="display:flex;align-items:center;gap:6px;padding:6px 8px 6px 10px;background:linear-gradient(#427fff,#0014ab);color:#fff;font:14px Arial"><span style="flex:1">📢 Color Lab announcement <small style="opacity:.85">· just now</small></span><b>✕</b></div><div style="padding:7px 10px 4px;max-height:220px;overflow:auto"><div style="font:bold 14px Arial;color:#fff;margin:0 0 4px">'+esc(t||'Color Lab')+'</div>'+(mdl(b)||'<p class="dim">Your message</p>')+'</div><div style="display:flex;gap:6px;justify-content:flex-end;padding:4px 10px 9px;align-items:center"><span style="margin-right:auto;font-size:11px;color:#9db8ff;text-decoration:underline">All announcements</span>'+(l&&okLink(l)?'<span style="background:linear-gradient(#427fff,#0014ab);color:#fff;border-radius:5px;padding:3px 10px">'+esc(lt)+'</span>':'')+'<span style="background:'+(l&&okLink(l)?'linear-gradient(#777,#444)':'linear-gradient(#427fff,#0014ab)')+';color:#fff;border-radius:5px;padding:3px 10px">Got it</span></div><div style="height:3px;background:#3f78ff"></div></div>'+lw}
-document.addEventListener('input',ev=>{if(ev.target.closest('#bcBox'))bcPrev();if(ev.target.id==='flt'){const q=ev.target.value.trim().toLowerCase();document.querySelectorAll('#out table tr').forEach(tr=>{if(tr.querySelector('th'))return;tr.style.display=!q||tr.textContent.toLowerCase().includes(q)?'':'none'})}});
+document.addEventListener('input',ev=>{if(ev.target.closest('#bcBox'))bcPrev();if(ev.target.id==='flt'){const q=ev.target.value.trim().toLowerCase();document.querySelectorAll('#out table tr').forEach(tr=>{if(tr.querySelector('th'))return;tr.style.display=!q||tr.textContent.toLowerCase().includes(q)?'':'none'});for(const div of $('out').children)div.style.display=q||div.dataset.tab===tab?'':'none'}});
 document.addEventListener('click',async ev=>{const c=ev.target.closest('#relPost');if(!c)return;if(!confirm('Post the newest release on the forum now (a ColorLab reply, and update the first post)?'))return;c.disabled=true;const say=t=>{$('msg').textContent=t;if($('relMsg'))$('relMsg').textContent=t};say('Posting...');let r;try{r=await api('/v1/admin/action',{method:'POST',body:JSON.stringify({op:'relpost'})})}catch(e){r={error:'no answer from the server'}}c.disabled=false;say(r.ok?('Done for '+r.tag+': check #logs and the thread'):('Not done: '+(r.error||'failed')))});
 document.addEventListener('click',async ev=>{const c=ev.target.closest('#bcGo,#bcClear');if(c){const body=c.id==='bcClear'?'':$('bcB').value;if(c.id==='bcGo'&&!body.trim()){$('msg').textContent='write a message first';return}const zip=!!($('bcZip')&&$('bcZip').checked);if(c.id==='bcGo'&&!confirm((zip?'Copies installed from GitHub only: ':'')+'Send this announcement to every Color Lab player now?'))return;if(c.id==='bcClear'&&!confirm('Stop showing the current announcement to players who open TankTrouble later? (It stays in their Announcements list.)'))return;const r=await api('/v1/admin/action',{method:'POST',body:JSON.stringify({op:'bcast',zipOnly:zip,title:$('bcT').value,body,link:$('bcL').value.trim(),ltext:$('bcLT').value,hours:$('bcH').value})});$('msg').textContent=r.ok?(body?'📢 Sent to everyone':'Stopped showing it'):(r.error||'failed');load()}});
+document.addEventListener('click',async ev=>{const a=ev.target.closest('button[data-box]');if(!a)return;const box=a.dataset.box,state=a.dataset.state;if(state==='live'&&!confirm('Show '+box+' to every player?'))return;a.disabled=true;const r=await api('/v1/admin/action',{method:'POST',body:JSON.stringify({op:'boxstate',box,state})});$('msg').textContent=r.ok?box+': '+(state==='off'?'hidden':state==='live'?'shown to everyone':'shown to beta copies'):(r.error||'failed');load()});
 document.addEventListener('click',async ev=>{const a=ev.target.closest('#betaAdd');if(!a)return;const v=$('betaName').value.trim();if(!v)return;const r=await api('/v1/admin/action',{method:'POST',body:JSON.stringify(/^\\d{1,12}$/.test(v)?{op:'betaadd',pid:v}:{op:'betaadd',name:v})});$('msg').textContent=r.ok?v+' added to beta':(r.error||'failed');load()});
 document.addEventListener('click',async ev=>{const a=ev.target.closest('#annSave,#annClear');if(a){const text=a.id==='annClear'?'':$('ann').value;const r=await api('/v1/admin/action',{method:'POST',body:JSON.stringify({op:'announce',text})});$('msg').textContent=r.ok?(text?'message saved':'message cleared'):(r.error||'failed');load();return}});
 document.addEventListener('click',async ev=>{const b=ev.target.closest('button[data-op]');if(!b)return;const op=b.dataset.op,pid=b.dataset.pid||null,hash=b.dataset.hash||null;
  if(op==='who'){const r=await api('/v1/admin/name?pid='+pid);b.parentNode.textContent=r.name?(r.name+(r.guest?' (guest)':'')+(r.gone?' (gone now)':'')):'unknown (not saved before it was gone)';return}
  if(op!=='testlog'&&!confirm(op+' '+(pid||hash)+'?'))return;const r=await api('/v1/admin/action',{method:'POST',body:JSON.stringify({op,pid,hash})});$('msg').textContent=r.ok?op+' done':(r.error||'failed');load()});
-async function load(){const d=await api('/v1/admin/summary');if(d.error){$('out').innerHTML='<p>'+esc(d.error)+'</p><p class="dim">The key you entered is '+T.length+' characters long.</p>';return}
+async function load(){const d=await api('/v1/admin/summary');if(d.error){$('tabs').innerHTML='';showKey(true);$('out').innerHTML='<p>'+esc(d.error)+'</p><p class="dim">The key you entered is '+T.length+' characters long.</p>';return}
 const pr=d.presence||[],onl=pr.filter(p=>Date.now()-p.last<7*60000),off=pr.filter(p=>Date.now()-p.last>=7*60000),vers={};pr.forEach(p=>{vers[p.ver]=(vers[p.ver]||0)+1});
 const ago=t=>{const m=Math.round((Date.now()-t)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' days ago'};
 const vnum=v=>String(v||'').split('.').map(x=>parseInt(x)||0),vold=(a,b)=>{a=vnum(a);b=vnum(b);for(let i=0;i<Math.max(a.length,b.length);i++){if((a[i]||0)!==(b[i]||0))return(a[i]||0)<(b[i]||0)}return false};
@@ -4079,6 +4195,7 @@ h+='<h2>Latest look changes</h2><p class="dim">Newest first: when, which tank, w
 h+='<h2>Online now ('+onl.length+')</h2><p class="dim">Copies of Color Lab with TankTrouble open in the last 7 minutes. Away = in the lobby with the tab in the background (other players see them as offline). Idle = no input for 5 minutes (still online for others). Last 30 days by version: '+(Object.keys(vers).map(v=>'v'+esc(v)+': '+vers[v]).join(' · ')||'none')+'</p><div class="wrap"><table>'+phead+onl.map(prow).join('')+'</table></div>';
 h+='<h2>Offline (last 30 days, '+off.length+')</h2><div class="wrap"><table>'+phead+off.map(prow).join('')+'</table></div>';
 {const bp=d.betaPlayers||[];h+='<h2>🧪 Beta players ('+bp.length+')</h2><p class="dim">Their copies get beta access once they prove their account on one, and keep it. Beta is only given while a copy is online. Removing a player takes it from the copies that got it through them. A copy can also be given beta by hand above.</p><p><input id="betaName" placeholder="TankTrouble name or player ID" style="width:260px;background:#222;color:#eee;border:1px solid #555;border-radius:5px;padding:5px"> <button id="betaAdd">Add to beta</button></p><div class="wrap"><table><tr><th>Name</th><th>Player ID</th><th>Beta copies</th><th>Added</th><th></th></tr>'+bp.map(r=>'<tr><td>'+(r.name?esc(r.name):'<span class="dim">unknown</span>')+'</td><td><code>'+esc(r.pid)+'</code></td><td>'+r.copies+'</td><td class="dim">'+when(r.at)+'</td><td>'+btn('betadel','Remove',{pid:r.pid},1)+'</td></tr>').join('')+'</table></div>';}
+{const st={},sent={};for(const r of d.boxStates||[])st[r.box]=r.state;for(const r of d.onlineBoxes||[])sent[r.box]=r;const ids=[...new Set([...Object.keys(sent),...Object.keys(st)])];const sb=(box,state,label,red)=>'<button'+(red?' class="r"':'')+' data-box="'+esc(box)+'" data-state="'+state+'">'+label+'</button>';h+='<h2>📦 Boxes not out yet ('+ids.length+')</h2><p class="dim">🧪 Beta shows a box to beta copies only, ✅ Everyone to all players, Off hides it again. Copies pick it up within 30 seconds, no update or refresh needed. Sending the items of a box to the server is done from Color Lab on your PC (🔧 admin, 🧪 Beta tab).</p><div class="wrap"><table><tr><th>Box</th><th>Shown to</th><th>Sent</th><th></th></tr>'+ids.map(b=>{const s0=st[b],o=sent[b];return '<tr><td>'+esc(o?o.name||b:b)+' <span class="dim">'+esc(b)+'</span></td><td>'+(s0==='live'?'<span class="ok">✅ everyone</span>':s0==='beta'?'<b style="color:#c9a0ff">🧪 beta copies</b>':'<span class="dim">nobody</span>')+'</td><td class="dim">'+(o?when(o.at)+', '+o.items+' items':'not sent')+'</td><td>'+(s0==='beta'?'':sb(b,'beta','🧪 Beta'))+(s0==='live'?'':sb(b,'live','✅ Everyone'))+(s0?sb(b,'off','Off',1):'')+'</td></tr>'}).join('')+'</table></div>';}
 h+='<h2>Latest events</h2><div class="wrap"><table>'+d.events.map(e=>'<tr><td class="dim">'+when(e.at)+'</td><td>'+esc(e.kind)+'</td><td>'+esc(e.detail)+'</td></tr>').join('')+'</table></div>';
 h+='<h2>Offensive messages today</h2><p class="dim">Copies whose messages were refused for swearing or slurs in the last day. After 3 they can&#39;t send messages until the next day; nothing else about them changes.</p><div class="wrap"><table><tr><th>Copy</th><th>Tries</th><th>Its tanks</th><th>Last</th><th></th></tr>'+(d.muted||[]).map(m=>'<tr><td><code>'+esc(m.hash.slice(0,12))+'</code></td><td>'+m.n+(m.n>=3?' <span class="dim">(stopped)</span>':'')+'</td><td>'+esc(m.who||'none')+'</td><td class="dim">'+when(m.at)+'</td><td>'+btn('unmute','Let them message again',{hash:m.hash})+'</td></tr>').join('')+'</table></div>';
 h+='<h2>On hold (check these)</h2><p class="dim">Copies the server stopped for going after other players&#39; tanks. They are cut off from the server (they can&#39;t see, save, prove or report anything) and their looks are hidden until you release or ban them.</p><div class="wrap"><table><tr><th>Copy</th><th>Why</th><th>Its tanks</th><th>When</th><th></th></tr>'+(d.held||[]).map(h=>'<tr><td><code>'+esc(h.grp.slice(0,12))+'</code></td><td>'+esc(h.why)+'</td><td>'+esc(h.who||'none')+'</td><td class="dim">'+when(h.at)+'</td><td>'+btn('release','Release',{hash:h.grp})+btn('banheld','Ban',{hash:h.grp},1)+'</td></tr>').join('')+'</table></div>';
@@ -4088,7 +4205,7 @@ h+='<h2>Copies of Color Lab and the tanks they share</h2><p class="dim">Each cop
 h+='<h2>Latest shared looks</h2><div class="wrap"><table><tr><th>Player ID</th><th>Name</th><th>Copy</th><th>Proven</th><th>Updated</th><th>Look</th><th></th></tr>'+d.looks.map(l=>'<tr><td><code>'+esc(l.pid)+'</code></td><td>'+nameCell(l)+'</td><td><code>'+esc(l.keyhash.slice(0,12))+'</code></td><td>'+(l.verified?'yes':'')+'</td><td class="dim">'+when(l.updated)+'</td><td><code>'+esc(String(l.look).slice(0,140))+'</code></td><td>'+btn('delete','Delete',l)+btn('ban','Ban sharer',l,1)+(l.verified?btn('unverify','Unprove',l):'')+'</td></tr>').join('')+'</table></div>';
 {const u=d.users141||{list:[]},ul=u.list||[],ug=ul.filter(r=>!r.guest).length;h+='<h2>Players on v1.4.1 or newer ('+ul.length+')</h2><p class="dim">Every account seen on a copy running v1.4.1 or newer: '+ug+' accounts and '+(ul.length-ug)+' guests, on '+(u.copies||0)+' copies. Newest first. (Kept as long as their copy is: up to 60 days after it was last seen.)</p><div class="wrap"><table><tr><th>Name</th><th>Player ID</th><th>Version</th><th>First seen</th><th>Last seen</th><th>Copies</th></tr>'+ul.map(r=>'<tr><td>'+(r.name?esc(r.name):'<span class="dim">unknown</span>')+(r.guest?' <span class="dim">(guest)</span>':'')+'</td><td><code>'+esc(r.pid)+'</code></td><td>'+esc(r.ver||'?')+'</td><td class="dim">'+when(r.first)+'</td><td class="dim">'+when(r.last)+'</td><td>'+r.copies+'</td></tr>').join('')+'</table></div>';}
 h+='<h2>Removed by the daily sweep (last 90 days)</h2><p class="dim">Guest looks (guests only use Color Lab on their own screen) and accounts TankTrouble has banned. Names are kept here even after a guest is gone.</p><div class="wrap"><table><tr><th>When</th><th>Name</th><th>Player ID</th><th>Why</th></tr>'+(d.swept||[]).map(r=>'<tr><td class="dim">'+when(r.at)+'</td><td>'+(r.name?esc(r.name):'<span class="dim">unknown</span>')+(r.guest?' <span class="dim">(guest)</span>':'')+'</td><td><code>'+esc(r.pid)+'</code></td><td>'+esc(r.why)+'</td></tr>').join('')+'</table></div>';
-h+='<h2>Banned ('+d.banned.length+')</h2><p class="dim">Newest first. A copy is one install of Color Lab; a connection is a network address (kept only as a scrambled code). A banned copy cannot share looks at all; a banned connection cannot start new proofs.</p><div class="wrap"><table><tr><th>When</th><th>Type</th><th>Accounts on it</th><th>Code</th><th></th></tr>'+d.banned.map(b=>'<tr><td class="dim">'+(b.at?when(b.at):'earlier (no time kept)')+'</td><td>'+esc(b.kind||'')+'</td><td>'+esc(b.who||'')+'</td><td><code>'+esc(b.hash.slice(0,12))+'</code></td><td>'+btn('unban','Unban',{hash:b.hash})+'</td></tr>').join('')+'</table></div>';$('out').innerHTML=h;bcPrev()}
+h+='<h2>Banned ('+d.banned.length+')</h2><p class="dim">Newest first. A copy is one install of Color Lab; a connection is a network address (kept only as a scrambled code). A banned copy cannot share looks at all; a banned connection cannot start new proofs.</p><div class="wrap"><table><tr><th>When</th><th>Type</th><th>Accounts on it</th><th>Code</th><th></th></tr>'+d.banned.map(b=>'<tr><td class="dim">'+(b.at?when(b.at):'earlier (no time kept)')+'</td><td>'+esc(b.kind||'')+'</td><td>'+esc(b.who||'')+'</td><td><code>'+esc(b.hash.slice(0,12))+'</code></td><td>'+btn('unban','Unban',{hash:b.hash})+'</td></tr>').join('')+'</table></div>';$('out').innerHTML=h;tabify();showKey(false);bcPrev()}
 if(T)load();
 </script></body></html>`;
 const json = (obj, status = 200, extra = {}) =>
@@ -5380,13 +5497,14 @@ export default {
       if (req.method === "POST") {
         let b = null;
         try {
-          b = JSON.parse((await req.text()).slice(0, 1200)); // (its key and up to 8 account keys)
+          b = JSON.parse((await req.text()).slice(0, 1200)); // (its key, up to 8 account keys, and whether it wants the boxes sent online)
         } catch {}
         if (b && typeof b.key === "string" && KEY.test(b.key)) {
           const kh = await sha256(b.key);
           await touchPresence(env, kh, req);
           const beta = await readBeta(env, kh, await readKeyHashes(b.keys)),
-            states = (await env.DB.prepare("SELECT box, state FROM box_state").all()).results || [];
+            states = (await env.DB.prepare("SELECT box, state FROM box_state").all()).results || [],
+            shown = states.filter((r) => r.state === "live" || (beta && r.state === "beta")).map((r) => r.box);
           return json(
             Object.assign({}, await publicOnline(env, now), {
               beta,
@@ -5394,6 +5512,8 @@ export default {
                 live: states.filter((r) => r.state === "live").map((r) => r.box),
                 beta: beta ? states.filter((r) => r.state === "beta").map((r) => r.box) : [],
               },
+              onlineBoxes: b.ol === true ? await readOnlineBoxes(env, shown) : undefined,
+              onlineAt: await readOnlineAt(env, shown),
             }),
           ); // (everyone sees the same list, the owner's copy included, and only this copy's own beta access. Boxes being
           // tested are only named to beta copies)
@@ -5492,6 +5612,118 @@ export default {
     }
     if (url.pathname.startsWith("/v1/admin/")) {
       return adminApi(env, ctx, req, url);
+    }
+    if (url.pathname === "/v1/owner/upload" && req.method === "POST") {
+      // the owner's DEV copy sending a box as finished pictures (the box, then its items and pictures a few at a time), for
+      // beta testers
+      if (await slowDown(env, req, "write", ctx)) {
+        return json({ error: "slow down" }, 429);
+      }
+      let b = null;
+      try {
+        b = JSON.parse((await req.text()).slice(0, 12000000));
+      } catch {}
+      if (!b || typeof b.key !== "string" || !KEY.test(b.key) || !b.up) {
+        return json({ error: "bad request" }, 400);
+      }
+      await ensureTables(env);
+      if (!(await isOwner(env, await sha256(b.key)))) {
+        return json({ error: "not allowed: this copy isn't trusted as yours" }, 403);
+      }
+      const up = b.up,
+        id = /^[a-z0-9-]{1,48}$/,
+        png = (v) => typeof v === "string" && v.startsWith("data:image/png;base64,") && v.length < 1500000,
+        name = String(up.name || "").slice(0, 60),
+        info = up.info && typeof up.info === "object" ? JSON.stringify(up.info).slice(0, 2000) : null,
+        now = Date.now();
+      if (up.kind === "box" && id.test(String(up.box)) && name && png(up.pic)) {
+        await env.DB.batch([
+          env.DB.prepare("INSERT OR REPLACE INTO online_boxes (box, name, pic, at, info) VALUES (?, ?, ?, ?, ?)").bind(
+            up.box,
+            name,
+            up.pic,
+            now,
+            info,
+          ),
+          env.DB.prepare("DELETE FROM online_pics WHERE item IN (SELECT key FROM online_items WHERE box = ?)").bind(
+            up.box,
+          ),
+          env.DB.prepare("DELETE FROM online_items WHERE box = ?").bind(up.box),
+        ]); // (sent again: its items are sent fresh after it)
+        return json({ ok: true });
+      }
+      // an item (its worn and shelf pictures; a paint has no shelf picture, its spray can is drawn from it) or a
+      // paint's other picture, as the row it's saved as
+      const readUploadRow = (part) => {
+        const partName = String(part.name || "").slice(0, 60),
+          partInfo = part.info && typeof part.info === "object" ? JSON.stringify(part.info).slice(0, 2000) : null;
+        if (
+          part.kind === "item" &&
+          id.test(String(part.box)) &&
+          id.test(String(part.item)) &&
+          /^[a-z]{1,12}$/.test(String(part.slot)) &&
+          partName &&
+          png(part.art) &&
+          (png(part.icon) || (part.slot === "paint" && !part.icon))
+        ) {
+          return env.DB.prepare(
+            "INSERT OR REPLACE INTO online_items (key, box, slot, name, art, icon, at, info) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          ).bind(part.item, part.box, part.slot, partName, part.art, part.icon || "", now, partInfo);
+        }
+        if (
+          part.kind === "pic" &&
+          id.test(String(part.item)) &&
+          /^(side|parts)$/.test(String(part.part)) &&
+          png(part.pic)
+        ) {
+          return env.DB.prepare("INSERT OR REPLACE INTO online_pics (item, part, pic, at) VALUES (?, ?, ?, ?)").bind(
+            part.item,
+            part.part,
+            part.pic,
+            now,
+          );
+        }
+        return null;
+      };
+      if (up.kind === "items" && Array.isArray(up.list) && up.list.length && up.list.length <= 16) {
+        const rows = up.list.map(readUploadRow);
+        if (rows.every(Boolean)) {
+          await env.DB.batch(rows);
+          return json({ ok: true });
+        }
+      }
+      return json({ error: "bad upload" }, 400);
+    }
+    const onlinePic = /^\/v1\/(obox|oitem)\/([a-z0-9-]{1,48})(?:\.(icon|side|parts))?\.png$/.exec(url.pathname);
+    if (onlinePic && req.method === "GET") {
+      // a picture of a box sent online: the box's, an item's worn or shelf picture, a paint's picture or its other pictures.
+      // The address carries when it was sent (?v=), so a copy keeps it for good and asks again only for a new one
+      await ensureTables(env);
+      const [, kind, id, part] = onlinePic,
+        row =
+          kind === "obox"
+            ? part
+              ? null
+              : await env.DB.prepare("SELECT pic FROM online_boxes WHERE box = ?").bind(id).first()
+            : part === "side" || part === "parts"
+              ? await env.DB.prepare("SELECT pic FROM online_pics WHERE item = ? AND part = ?").bind(id, part).first()
+              : await env.DB.prepare("SELECT " + (part ? "icon" : "art") + " AS pic FROM online_items WHERE key = ?")
+                  .bind(id)
+                  .first(),
+        stored = row && /^data:image\/png;base64,(.+)$/.exec(row.pic);
+      if (!stored) {
+        return json({ error: "not found" }, 404);
+      }
+      return new Response(
+        Uint8Array.from(atob(stored[1]), (c) => c.charCodeAt(0)),
+        {
+          headers: {
+            "Content-Type": "image/png",
+            "Cache-Control": url.searchParams.has("v") ? "public, max-age=31536000, immutable" : "public, max-age=60",
+            "Access-Control-Allow-Origin": "*",
+          },
+        },
+      );
     }
     if ((url.pathname === "/v1/owner/summary" || url.pathname === "/v1/owner/action") && req.method === "POST") {
       // the owner's in-game admin: the admin page's own data and actions, for a copy the server trusts as the owner's

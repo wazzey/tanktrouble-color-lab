@@ -26,6 +26,10 @@ import { PLAYER_COLOR_MAP, mkColour, seenEarly, storageLoaded, warmedIds, whenSt
 import { achievementCall, attachPendingUnlocks, noteAIs, pendingUnlocks } from "./trophy-counting.js";
 
 export let origFetch;
+// Tanks Color Lab asked the game to redraw: their details come back with a new number on the turret colour, because
+// the game skips redrawing a tank whose details look the same. Without it, a tank drawn while one of its Color Lab
+// pictures was still loading (a quick refresh) kept the missing picture until the next look change
+export const REDRAW_STAMP = {};
 const isAjax = (input) => {
   try {
     const u = new URL(typeof input === "string" ? input : input.url, location.href);
@@ -71,6 +75,11 @@ export function applyOverrides(node, depth) {
     if (c) {
       if (c.turret) {
         node.turretColour = mkColour(c.turret);
+        changed = true;
+      }
+      const stamp = REDRAW_STAMP[String(node.playerId)];
+      if (stamp && node.turretColour && typeof node.turretColour === "object") {
+        node.turretColour.ttclRedraw = stamp;
         changed = true;
       }
       if (c.base) {

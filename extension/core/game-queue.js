@@ -6,13 +6,35 @@ import { SETTINGS, saveSettings } from "./storage.js";
 import { esc } from "./trophy-counting.js";
 
 // ---------- Who's in your online game ----------
-// A box beside the game while you're in an online game: how many are playing, the queue in the game's own order
-// (1st, 2nd...) and who's spectating, read from the game state the server sends (type 26)
+// One of the boxes on the right while you're in an online game: how many are playing, the queue in the game's own
+// order (1st, 2nd...) and who's spectating, read from the game state the server sends (type 26). It sits in the column
+// with the game's own boxes, so it never covers the game, another box or the ads. The same lists give [1st] / [Spec]
+// tags after names in the game's chat
 let gameState = null,
-  drag = null;
+  cogOpen = false,
+  chatBody = null,
+  tickSoon = false;
+const chatWatch = new MutationObserver((changes) => {
+  for (const change of changes) {
+    for (const node of change.addedNodes) {
+      if (node.classList && node.classList.contains("chatMessage")) {
+        applyChatTags(node);
+      }
+    }
+  }
+});
 
 export function noteGameState(state) {
   gameState = state && Array.isArray(state.playerStates) ? state : null;
+  if (!tickSoon) {
+    tickSoon = true;
+    requestAnimationFrame(() => {
+      tickSoon = false;
+      try {
+        applyQueueTick();
+      } catch {}
+    });
+  } // (shown the frame the game state arrives, not on the next second's tick; a burst of states draws once)
 }
 
 // the game's own wording: 1st, 2nd, 3rd, 4th... 11th, 12th, 13th
@@ -25,14 +47,41 @@ function readOrdinal(n) {
   return n + (ones === 1 ? "st" : ones === 2 ? "nd" : ones === 3 ? "rd" : "th");
 }
 
-function populateQueue() {
-  const inGame = GAME_STATE && GAME_STATE.game && GAME_STATE.game.state && GAME_STATE.game.state.current === "Game",
-    canvas = document.querySelector("#game canvas");
+function applyQueueTick() {
+  const inGame = GAME_STATE && GAME_STATE.game && GAME_STATE.game.state && GAME_STATE.game.state.current === "Game";
   if (!inGame) {
     gameState = null;
   } // (left the game: the next game sends its own)
+  populateQueue();
+  const lists = readLists();
+  if (lists && document.getElementById("ttclQueue")) {
+    applyWarmList([...lists.queued.map((p) => String(p.playerId)), ...lists.watching.map(String)]);
+  }
+  const body = document.querySelector("#chat .body");
+  if (body && body !== chatBody) {
+    chatWatch.disconnect();
+    chatWatch.observe(body, { childList: true });
+    chatBody = body;
+  } // (only new lines are looked at, never the whole chat)
+}
+
+// who's playing, the queue in the game's order and who's watching, or null outside an online game
+function readLists() {
+  if (!gameState) {
+    return null;
+  }
+  const states = gameState.playerStates;
+  return {
+    playing: states.filter((p) => !p.queued),
+    queued: states.filter((p) => p.queued).sort((a, b) => a.enqueueTime - b.enqueueTime),
+    watching: Array.isArray(gameState.spectatorIds) ? gameState.spectatorIds : [],
+  };
+}
+
+function populateQueue() {
+  const host = document.getElementById("tertiaryContent");
   let box = document.getElementById("ttclQueue");
-  if (!SETTINGS.on || !isShown("queue") || !gameState || !canvas) {
+  if (!SETTINGS.on || !isShown("queue") || !gameState || !host) {
     if (box) {
       box.remove();
     }
@@ -41,29 +90,22 @@ function populateQueue() {
   if (!box) {
     box = document.createElement("div");
     box.id = "ttclQueue";
-    box.style.cssText =
-      "position:fixed;z-index:50;width:240px;box-sizing:border-box;transform-origin:0 0;border-radius:5px;border:1px solid rgba(103,146,166,.47);box-shadow:0 0 12px rgba(103,146,166,.25);background:linear-gradient(rgb(239,247,251),rgb(210,229,238));color:rgb(24,22,26);font:14px Arial;padding:6px 10px 9px;pointer-events:none";
-    document.body.appendChild(box);
-    box.onmousedown = (e) => {
-      const sizing = e.target.closest("[data-k=size]");
-      if (e.button !== 0 || e.target.closest("[data-k=lock]") || !(sizing || e.target.closest("[data-k=tog]"))) {
+    box.className = "snippet";
+    box.style.cssText = "text-align:left;padding:4px 5px 5px;box-sizing:border-box;font:12px Arial";
+    box.onmouseover = applyProfileWarm;
+    box.onclick = (e) => {
+      if (e.target.closest("[data-k=cog]")) {
+        cogOpen = !cogOpen;
+        populateQueue();
         return;
       }
-      const at = box.getBoundingClientRect();
-      drag = {
-        sx: e.clientX,
-        sy: e.clientY,
-        ox: at.left,
-        oy: at.top,
-        scale: SETTINGS.queueScale || 1,
-        sizing,
-        moved: false,
-      };
-      e.preventDefault();
-    }; // (unlocked, dragging the header moves it and the corner resizes it; a click without moving opens or closes it)
-    box.onclick = (e) => {
-      if (e.target.closest("[data-k=lock]")) {
-        SETTINGS.queueUnlocked = !SETTINGS.queueUnlocked;
+      const option = e.target.closest("[data-opt]");
+      if (option) {
+        applyQueueOption(option.dataset.opt);
+        return;
+      }
+      if (e.target.closest("[data-k=tog]")) {
+        SETTINGS.queueShut = !SETTINGS.queueShut;
         saveSettings();
         populateQueue();
         return;
@@ -74,172 +116,253 @@ function populateQueue() {
       }
     };
   }
-  box.style.transform = "scale(" + (SETTINGS.queueScale || 1) + ")";
-  // where you put it (kept on screen), otherwise the empty space right of the page (the advert's space) when there's room,
-  // otherwise under the right-hand column
-  const column = document.getElementById("tertiaryContent"),
-    at = (column || canvas).getBoundingClientRect();
-  const shown = box.getBoundingClientRect();
-  if (SETTINGS.queuePos) {
-    box.style.left = Math.round(Math.max(0, Math.min(innerWidth - shown.width, SETTINGS.queuePos.x))) + "px";
-    box.style.top = Math.round(Math.max(0, Math.min(innerHeight - shown.height, SETTINGS.queuePos.y))) + "px";
-  } else if (innerWidth - at.right >= shown.width + 24) {
-    box.style.left = Math.round(at.right + 12) + "px";
-    box.style.top = Math.round(at.top) + "px";
-  } else {
-    box.style.left = Math.round(innerWidth - shown.width - 10) + "px";
-    box.style.top = Math.round(at.bottom + 10) + "px";
-  }
+  const lab = document.getElementById("ttclLabSnippet") || document.getElementById("messagesSnippet");
+  if (box.parentNode !== host || (lab && box.previousSibling !== lab)) {
+    host.insertBefore(box, lab ? lab.nextSibling : null);
+  } // (straight under Message Color Lab)
   const mine = new Set(loggedInIds().map(String)),
     shut = SETTINGS.queueShut === true,
-    states = gameState.playerStates,
-    playing = states.filter((p) => !p.queued),
-    queued = states.filter((p) => p.queued).sort((a, b) => a.enqueueTime - b.enqueueTime),
-    watching = Array.isArray(gameState.spectatorIds) ? gameState.spectatorIds : [];
-  const OUT = "color:#fff;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 0 3px #000";
+    pictures = !isShown("qplain"),
+    { playing, queued, watching } = readLists();
+  const OUT = "color:#fff;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 0 2px #000";
   const row = (pid, tag) => {
     const id = String(pid),
       e = staffOf(id),
       name = (e && e[1]) || "Player " + id;
     return (
-      '<div style="display:flex;align-items:center;gap:5px;padding:1px 0">' +
+      '<div style="display:flex;align-items:center;gap:3px;padding:1px 0">' +
       (tag
-        ? '<span style="flex:none;min-width:30px;font:13px TankTrouble,Arial;color:rgb(66,93,106)">' + tag + "</span>"
+        ? '<span style="flex:none;min-width:22px;font:bold 10px Arial;color:rgb(66,93,106)">' + tag + "</span>"
         : "") +
+      (pictures ? '<tank-icon data-pid="' + esc(id) + '" data-player-id="' + esc(id) + '"></tank-icon>' : "") +
       '<span data-pid="' +
       esc(id) +
-      '" title="Open ' +
+      '" title="' +
       esc(name) +
-      '\'s profile" style="cursor:pointer;min-width:0;flex:0 1 auto;font:13px TankTrouble,Arial;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' +
+      ": click to see their tank" +
+      '" style="cursor:pointer;min-width:0;flex:0 1 auto;font:12px TankTrouble,Arial;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' +
       OUT +
       '">' +
       esc(name) +
       "</span>" +
-      (mine.has(id) ? '<span style="flex:none;font:bold 11px Arial;color:#2f7fd6">YOU</span>' : "") +
+      (mine.has(id) ? '<span style="flex:none;font:bold 9px Arial;color:#2f7fd6">YOU</span>' : "") +
       gmTag(id) +
       "</div>"
     );
   };
-  const section = (label, rows) =>
-    '<div style="margin-top:6px;border-top:1px solid rgba(103,146,166,.35);padding-top:4px">' +
-    '<div style="font:14px TankTrouble,Arial;color:rgb(66,93,106);margin-bottom:2px">' +
+  const section = (label, names) =>
+    '<div style="margin-top:4px;border-top:1px solid rgba(103,146,166,.35);padding-top:3px">' +
+    '<div style="font:12px TankTrouble,Arial;color:rgb(66,93,106);margin-bottom:1px">' +
     label +
     "</div>" +
-    '<div data-k="list" style="max-height:180px;overflow-y:auto;pointer-events:auto;padding-right:3px;scrollbar-width:thin;scrollbar-color:rgba(103,146,166,.6) transparent">' +
-    rows +
-    "</div></div>"; // (a full game's lists scroll instead of growing past the screen)
-  const count = (n, label) =>
-    '<div style="flex:1;text-align:center"><div style="font:20px TankTrouble,Arial;' +
-    OUT +
-    '">' +
-    n +
-    '</div><div style="font:bold 10px Arial;color:rgb(66,93,106)">' +
-    label +
-    "</div></div>";
-  const unlocked = SETTINGS.queueUnlocked === true;
-  let h =
-    '<div data-k="tog" style="position:relative;pointer-events:auto;cursor:' +
-    (unlocked ? "move" : "pointer") +
-    ';user-select:none;font:17px TankTrouble,Arial;color:rgb(66,93,106);text-align:center;padding:2px 0 4px" title="' +
-    (unlocked ? "Drag to move, click to show or hide the players" : "Show or hide the players") +
-    '"><span data-k="lock" title="' +
-    (unlocked
-      ? "Unlocked: drag the box, then click to lock it there"
-      : "Locked in place: click to unlock and move it") +
-    '" style="position:absolute;left:0;top:3px;font:14px Arial;cursor:pointer;opacity:' +
-    (unlocked ? 1 : 0.6) +
-    '">' +
-    (unlocked ? "🔓" : "🔒") +
-    '</span>Queue <span style="display:inline-block;width:0;height:0;border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:8px solid currentColor;margin-left:3px;vertical-align:1px;transform:rotate(' +
-    (shut ? 0 : 90) +
-    'deg)"></span></div>' +
-    '<div style="display:flex">' +
-    count(playing.length + "/" + (gameState.maxActivePlayerCount || playing.length), "PLAYING") +
-    count(queued.length, "IN QUEUE") +
-    count(watching.length, "WATCHING") +
+    names +
     "</div>";
+  let h =
+    '<div data-k="tog" title="Show or hide the players" style="position:relative;cursor:pointer;user-select:none;text-align:center;padding:1px 14px 0">' +
+    '<span style="font:14px TankTrouble,Arial;color:rgb(66,93,106)">Queue <span style="display:inline-block;width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:6px solid currentColor;margin-left:2px;vertical-align:1px;transform:rotate(' +
+    (shut ? 0 : 90) +
+    'deg)"></span></span>' +
+    '<span data-k="cog" title="Queue box settings" style="position:absolute;right:-2px;top:0;padding:0 2px;font:13px Arial;cursor:pointer;opacity:' +
+    (cogOpen ? 1 : 0.55) +
+    '">⚙</span>' +
+    '<div style="font:bold 10px Arial;color:rgb(66,93,106)">' +
+    playing.length +
+    "/" +
+    (gameState.maxActivePlayerCount || playing.length) +
+    " playing · " +
+    queued.length +
+    " waiting · " +
+    watching.length +
+    " watching</div></div>";
+  if (cogOpen) {
+    const option = (key, label, on) =>
+      '<div data-opt="' +
+      key +
+      '" style="display:flex;justify-content:space-between;padding:2px 0;cursor:pointer;font:11px Arial">' +
+      label +
+      "<b>" +
+      on +
+      "</b></div>";
+    h +=
+      '<div style="margin-top:4px;border-top:1px solid rgba(103,146,166,.35);padding-top:2px">' +
+      option("pictures", "Tank pictures", pictures ? "On" : "Off") +
+      option("tags", "Tags in chat", isShown("qtags") ? "On" : "Off") +
+      "</div>";
+  } // (click a line to change it; the same choices are in Color Lab's Settings)
   if (!shut) {
+    h +=
+      '<div data-k="list" style="overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(103,146,166,.6) transparent">';
     if (queued.length) {
       h += section("In queue", queued.map((p, i) => row(p.playerId, readOrdinal(i + 1))).join(""));
     }
     if (watching.length) {
       h += section("Spectating", watching.map((pid) => row(pid, "")).join(""));
     }
-    if (gameState.inactiveConnectionCount) {
-      h +=
-        '<div style="font:11px Arial;color:rgb(66,93,106);margin-top:5px" title="The game counts as full at 10">' +
-        gameState.inactiveConnectionCount +
-        " inactive connections</div>";
-    }
-  }
-  if (unlocked) {
+    h += "</div>";
+  } // (the list runs down the column, then scrolls inside the box)
+  h += "<style>#ttclQueue span[data-pid]:hover{text-decoration:underline;filter:brightness(1.2)}</style>"; // (shows which name the click will open)
+  if (pictures) {
     h +=
-      '<span data-k="size" title="Drag to make it bigger or smaller" style="position:absolute;right:1px;bottom:0;pointer-events:auto;cursor:nwse-resize;font:12px Arial;color:rgb(66,93,106);user-select:none">◢</span>';
+      "<style>#ttclQueue tank-icon canvas{height:22px;width:auto;vertical-align:middle;pointer-events:auto;cursor:pointer}</style>";
   }
   if (box.__h !== h) {
-    const scrolled = [...box.querySelectorAll("[data-k=list]")].map((list) => list.scrollTop);
+    const list = box.querySelector("[data-k=list]"),
+      scrolled = list ? list.scrollTop : 0;
     box.__h = h;
     box.innerHTML = h;
-    box.querySelectorAll("[data-k=list]").forEach((list, i) => {
-      list.scrollTop = scrolled[i] || 0;
-    }); // (a list keeps its place when someone joins or leaves)
+    if (box.querySelector("[data-k=list]")) {
+      box.querySelector("[data-k=list]").scrollTop = scrolled;
+    } // (the list keeps its place when someone joins or leaves)
+  }
+  const list = box.querySelector("[data-k=list]");
+  if (list) {
+    const fit = innerHeight - (list.getBoundingClientRect().top + scrollY) - 12;
+    list.style.maxHeight = Math.max(120, Math.min(fit, (pictures ? 26 : 18) * 14)) + "px";
+  } // (down to the bottom of the window, about a dozen players at most, then it scrolls)
+}
+
+function applyQueueOption(key) {
+  const k = key === "pictures" ? "qplain" : "qtags";
+  SETTINGS.hide = Object.assign({}, SETTINGS.hide, { [k]: isShown(k) });
+  saveSettings();
+  populateQueue();
+}
+
+// [1st] (place in the queue) or [Spec] (spectating) after each name in a new chat line, as the player is then
+function applyChatTags(line) {
+  const lists = readLists();
+  if (!SETTINGS.on || !isShown("qtags") || !lists) {
+    return;
+  }
+  for (const name of line.querySelectorAll(".username[data-player-id]")) {
+    const id = name.getAttribute("data-player-id"),
+      place = lists.queued.findIndex((p) => String(p.playerId) === id);
+    let tag = "",
+      colour = "rgb(192,122,0)";
+    if (place >= 0) {
+      tag = "[" + readOrdinal(place + 1) + "]";
+    } else if (lists.watching.some((pid) => String(pid) === id)) {
+      tag = "[Spec]";
+      colour = "rgb(106,90,205)";
+    }
+    if (tag) {
+      const mark = document.createElement("span");
+      mark.textContent = tag;
+      mark.style.cssText =
+        "font:bold 12px Arial;margin:0 3px;color:" + colour + ";text-shadow:0 0 3px #fff,0 0 3px #fff";
+      name.after(mark);
+    }
   }
 }
 
 // A player's profile card, the game's own: opened through an invisible clickable tank picture of theirs at the name,
-// the way the game's tank pictures open it
-function applyProfile(name) {
-  const at = name.getBoundingClientRect(),
-    icon = document.createElement("tank-icon");
+// the way the game's tank pictures open it. The picture is made when the pointer comes over the name, at the card's own
+// size, so the tank's pictures are already loaded when the card opens (a player who isn't in the game otherwise makes
+// the card stutter as it loads them). Each one is kept, and it's placed below the game's top bar so a name along the
+// top opens the card beside it instead of off the top of the screen
+const profileIcons = new Map();
+function readProfileIcon(id) {
+  let icon = profileIcons.get(id);
+  if (icon) {
+    return icon;
+  }
+  if (profileIcons.size >= 12) {
+    const [oldest, old] = profileIcons.entries().next().value;
+    old.remove();
+    profileIcons.delete(oldest);
+  }
+  icon = document.createElement("tank-icon");
   icon.setAttribute("interactive", "");
-  icon.setAttribute("data-player-id", name.dataset.pid);
-  icon.style.cssText =
-    "position:fixed;opacity:0;pointer-events:none;left:" +
-    Math.round(at.left) +
-    "px;top:" +
-    Math.round(at.top - 10) +
-    "px";
+  icon.setAttribute("size", "large");
+  icon.setAttribute("data-player-id", id);
+  icon.style.cssText = "position:fixed;left:0;top:0;opacity:0;pointer-events:none";
   document.body.appendChild(icon);
   const picture = icon.querySelector("canvas");
   if (picture) {
-    picture.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    picture.style.cssText = "display:block;width:1px;height:1px";
+  } // (the game opens the card beside the picture, so a full-size one would put it well away from the name)
+  profileIcons.set(id, icon);
+  return icon;
+}
+
+function applyProfileWarm(e) {
+  const name = e.target.closest("[data-pid]");
+  if (name) {
+    readProfileIcon(name.dataset.pid);
   }
-  setTimeout(() => icon.remove(), 1000);
+}
+
+// Everyone listed in the queue box is made ready in the background, one at a time between frames, so
+// even a name clicked straight away opens smoothly
+let warmQueue = [],
+  warming = false;
+function applyWarmList(ids) {
+  warmQueue = ids.filter((id) => !profileIcons.has(id)).slice(0, 12);
+  if (warmQueue.length && !warming) {
+    warming = true;
+    applyWarmNext();
+  }
+}
+
+function applyWarmNext() {
+  const id = warmQueue.shift();
+  if (id === undefined) {
+    warming = false;
+    return;
+  }
+  readProfileIcon(id);
+  setTimeout(() => requestIdleCallback(applyWarmNext, { timeout: 2000 }), 400);
+}
+
+// a click while that player's card is already open, or straight after the last one, is ignored: opening the card
+// again redraws and re-animates it, which is what made fast clicking stutter
+let lastProfile = { id: "", at: 0 };
+function applyProfile(name) {
+  const id = name.dataset.pid,
+    card = document.getElementById("tankinfo");
+  if (Date.now() - lastProfile.at < 400 || (lastProfile.id === id && card && card.offsetParent !== null)) {
+    return;
+  }
+  lastProfile = { id, at: Date.now() };
+  const at = name.getBoundingClientRect(),
+    icon = readProfileIcon(id);
+  icon.style.left = Math.round(at.right) + "px";
+  icon.style.top = Math.round(Math.max(at.top - 10, 190)) + "px";
+  const picture = icon.querySelector("canvas");
+  if (picture) {
+    picture.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    applyProfileOnScreen(40);
+  }
+}
+
+// The game places its card beside the tank picture, which can leave it past the window's edge for a box at the edge of
+// the page, so for the next frames (the card can open a moment later) it's pulled back inside the window
+function applyProfileOnScreen(frames) {
+  const card = document.getElementById("tankinfo");
+  if (card && card.offsetParent !== null) {
+    const page = document.documentElement,
+      left = parseFloat(card.style.left),
+      top = parseFloat(card.style.top),
+      wide = card.offsetWidth,
+      tall = card.offsetHeight;
+    if (!isNaN(left) && !isNaN(top)) {
+      const inLeft = Math.max(scrollX + 8, Math.min(scrollX + page.clientWidth - wide - 8, left)),
+        inTop = Math.max(scrollY + 8, Math.min(scrollY + page.clientHeight - tall - 8, top));
+      if (inLeft !== left || inTop !== top) {
+        card.style.left = inLeft + "px";
+        card.style.top = inTop + "px";
+      }
+    }
+  }
+  if (frames > 1) {
+    requestAnimationFrame(() => applyProfileOnScreen(frames - 1));
+  }
 }
 
 export function startGameQueue() {
-  window.addEventListener("mousemove", (e) => {
-    if (!drag) {
-      return;
-    }
-    const dx = e.clientX - drag.sx,
-      dy = e.clientY - drag.sy;
-    if (Math.abs(dx) + Math.abs(dy) > 3) {
-      drag.moved = true;
-    } // (a press that moves is never a click, locked or not)
-    if (drag.moved && SETTINGS.queueUnlocked === true) {
-      if (drag.sizing) {
-        SETTINGS.queueScale = Math.round(Math.max(0.7, Math.min(1.6, drag.scale + (dx + dy) / 480)) * 100) / 100;
-      } else {
-        SETTINGS.queuePos = { x: drag.ox + dx, y: drag.oy + dy };
-      }
-      populateQueue();
-    }
-  });
-  window.addEventListener("mouseup", () => {
-    if (!drag) {
-      return;
-    }
-    if (!drag.moved && !drag.sizing) {
-      SETTINGS.queueShut = !SETTINGS.queueShut;
-    }
-    drag = null;
-    saveSettings();
-    populateQueue();
-  });
   setInterval(() => {
     try {
-      populateQueue();
+      applyQueueTick();
     } catch {}
   }, 1000);
 }

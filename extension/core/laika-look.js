@@ -194,9 +194,9 @@ export async function laikaDog() {
     }
     dogWas = want;
   } catch (e) {
-    if (DEV_TROPHIES) {
+    if (DEV_TROPHIES && !(e && e.name === "TypeError" && /failed to fetch/i.test(e.message))) {
       console.warn("[Color Lab] Laika dog", e);
-    }
+    } // (not when its download was cut off by the page being refreshed or left)
   } finally {
     dogBusy = false;
   }

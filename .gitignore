@@ -3,3 +3,6 @@ dist/
 .env
 .wrangler/
 .dev.vars
+# Pre-release: the DEV copy's items before they're out, never on GitHub
+extension/prerelease/
+extension/art/pre-*

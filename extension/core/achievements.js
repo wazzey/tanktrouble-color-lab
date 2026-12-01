@@ -25,16 +25,20 @@ export const syncDevTrophies = () => {
 export const boxOpen = (id) => DEV_TROPHIES || PUBLIC_BOXES.has(id);
 // Boxes not out yet, switched on from the admin: for everyone, or for beta copies only. A box that was already open stays open
 let serverBoxes = [];
+export const releaseBox = (id) => PUBLIC_BOXES.has(id) && !serverBoxes.includes(id); // public in the zip itself, not by the server
 export function applyBoxStates(ids) {
+  const before = PUBLIC_BOXES.size;
+  let removed = false;
   for (const id of serverBoxes) {
     if (!ids.includes(id)) {
-      PUBLIC_BOXES.delete(id);
+      removed = PUBLIC_BOXES.delete(id) || removed;
     }
   }
   serverBoxes = ids.filter((id) => serverBoxes.includes(id) || !PUBLIC_BOXES.has(id));
   for (const id of ids) {
     PUBLIC_BOXES.add(id);
   }
+  return removed || PUBLIC_BOXES.size !== before;
 }
 const trophyEarned = (key) => {
   const t = trophyByKey(key);

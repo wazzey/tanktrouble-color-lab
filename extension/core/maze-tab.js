@@ -44,7 +44,21 @@ export const SET_ITEMS = {
   setPage: [
     ["online", "🟢 Color Lab online box", "On the left of the lobby"],
     ["lab", "💬 Message Color Lab box", "On the right of the lobby. Your messages are still here in Settings"],
-    ["queue", "👥 Queue box", "Beside the game in online games: who's queuing and spectating"],
+    [
+      "queue",
+      "👥 Queue box",
+      "In online games: who's queuing and spectating, on the right under Message Color Lab (⚙ on the box)",
+    ],
+    [
+      "qplain",
+      "Queue box: names only",
+      "Switch off to show each player's tank too (a little more work while you play)",
+    ],
+    [
+      "qtags",
+      "🏷 Queue tags in chat",
+      "[1st] (place in the queue) and [Spec] (spectating) after names in the game's chat",
+    ],
     ["gear", "Color Lab in the game's settings box", "Under Server and Quality: on / off, online / offline and maps"],
   ],
 };

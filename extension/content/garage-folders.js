@@ -2,7 +2,8 @@ import { TTOC_THEMES } from "./box-ttoc.js";
 import { GX_PAINT } from "./colours.js";
 
 // ---------- Box folders in the garage ----------
-// The garage's shelf can be narrowed to one folder: Original (the game's own boxes) or Custom (Color Lab's), and inside
+// The garage's shelf can be narrowed to one folder: Original (the game's own boxes), Custom (Color Lab's) or, for DEV and
+// beta copies, Pre-release (items before they're out), and inside
 // Custom a genre group (Achievements, Fantasy, Sci-Fi & Tech, Street & Style, Fun & Games, Beta Box, Nature). Chosen with the folder bar over the garage, with a Back button.
 // Only what the game is shown changes: the search still finds everything.
 export const BOX_GROUPS = [
@@ -40,7 +41,8 @@ export const BOX_GROUPS = [
   { id: "nature", name: "Nature", icon: "🌴", color: "#2fb070", boxes: ["safari", "deepsea", "tropical"] },
   { id: "community", name: "Community", icon: "🧩", color: "#20b8a8", boxes: ["community"] },
   { id: "ttoc", name: "TTOC", icon: "🎖", color: "#d4a017", boxes: TTOC_THEMES.map((t) => t.id) },
-  { id: "testing", name: "Testing", icon: "🧪", color: "#c9a0ff", boxes: ["testing"] },
+  // a folder of its own next to Original and Custom, only for DEV and beta copies
+  { id: "testing", name: "Pre-release", icon: "🧪", color: "#c9a0ff", boxes: ["testing"], root: true },
 ];
 export const isLabBoxId = (id) => Number(id) >= 9000;
 export const groupOfBox = (id) => {
@@ -52,6 +54,7 @@ export const groupOfBox = (id) => {
 export const FOLDER_BACK = 9100,
   FOLDER_GAME = 9101,
   FOLDER_LAB = 9102,
+  FOLDER_PRE = 9103,
   FOLDER_GROUP0 = 9110;
 export const isFolderBox = (id) => +id >= 9100 && +id < 9120;
 export function boxInFolder(id, f) {
@@ -129,6 +132,7 @@ export const GARAGE_PICS = {}; // picture address marker → data URL for the ga
 export const ART_REV = "art-2026-11-30-v5"; // (shelf pictures front-on like the game's, painted to match the item worn)
 export const BOX_ART_REV = {
   agent: "pic-shelf-1",
+  testing: "pic-can-4",
   heaven: "pic-worn-1",
   hacker: "pic-worn-1",
   cursed: "pic-worn-1",

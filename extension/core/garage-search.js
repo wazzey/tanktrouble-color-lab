@@ -2092,7 +2092,10 @@ export function startGarageSearch() {
       onGarageTank();
       placeGarageBar();
       placeGarageSearch(p);
-    }
+    } else if (SETTINGS.boxFolder && SETTINGS.boxFolder !== "root") {
+      SETTINGS.boxFolder = "root";
+      saveSettings();
+    } // (the garage always opens on the folders, with no box open)
     try {
       renderBoxNav();
       syncGarageBack();

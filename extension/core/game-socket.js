@@ -2,7 +2,7 @@ import { GX_PAINT, isPat, patId } from "../content/colours.js";
 import { breathe, garageFake, garageReal } from "../content/garage-folders.js";
 import { getCustomArt, isCustomKey } from "./custom-box-art.js";
 import { hasOverrides, sharedLook } from "./look-sharing.js";
-import { applyOverrides, goneAccountIds, guestIds, origFetch, seenAccountIds } from "./network.js";
+import { REDRAW_STAMP, applyOverrides, goneAccountIds, guestIds, origFetch, seenAccountIds } from "./network.js";
 import { noteGameState } from "./game-queue.js";
 import { partyRoll } from "./random.js";
 import { PLAYER_COLOR_MAP, SETTINGS } from "./storage.js";
@@ -153,6 +153,7 @@ export function refreshTanks(ids, content, native) {
       continue;
     }
     for (const id of ids) {
+      REDRAW_STAMP[id] = (REDRAW_STAMP[id] || 0) + 1;
       try {
         quietRedraw = !native;
         try {

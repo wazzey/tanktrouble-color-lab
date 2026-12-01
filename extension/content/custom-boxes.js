@@ -619,14 +619,33 @@ export const SIDE_ART = {
     return c;
   },
 };
+// Paints with a picture for each part as well (the turret with its barrel, the base, the far tread, the near tread, side
+// by side): a part painted on its own shows only its own fade, with no edge where another part's shape sits over it
+export const SIDE_PARTS = {};
+// a styled item with Color Lab's own pictures (worn, shelf) instead of the game's, by the item's two-letter prefix
+export const STYLED_PICS = {};
+const SIDE_PART_ORDER = ["turret", "base", "leftTread", "rightTread"];
+export function applySideParts(key, im) {
+  const w = im.width / SIDE_PART_ORDER.length;
+  SIDE_PART_ORDER.forEach((part, i) => {
+    const c = document.createElement("canvas");
+    c.width = 400;
+    c.height = 240;
+    c.getContext("2d").drawImage(im, i * w, 0, w, im.height, 0, 0, 400, 240);
+    PART_PAINTS[key + "|" + part] = c;
+  });
+}
 const PART_PAINTS = {};
 export function partPaintFor(key, part) {
-  const t = MAZE_TILE[key];
+  const t = MAZE_TILE[key],
+    id = key + "|" + (part === "barrel" ? "turret" : part);
+  if (PART_PAINTS[id]) {
+    return PART_PAINTS[id];
+  }
   if (!t || SIDE_ART[key]) {
     return null;
   }
-  const id = key + "|" + (part === "barrel" ? "turret" : part);
-  return PART_PAINTS[id] || (PART_PAINTS[id] = partPaint(t, part, key));
+  return (PART_PAINTS[id] = partPaint(t, part, key));
 }
 // the whole picture (for anything that draws the paint without saying which part): every part's version, side by side
 export function paintLayout(t, key) {
@@ -652,7 +671,7 @@ export const gxIcons = {};
 export const swAsked = new Set();
 // A paint's picture for its spray can label (W x H) or square icon: the paint at full size, from its liveliest part (not a blurry corner)
 const CAN_KEEP = new Set(["pt-stripes"]),
-  CAN_ZOOM = { "pt-wanted": 0.55, "pt-hibiscus": 0.6 }; // spray can labels: kept as drawn / zoomed out
+  CAN_ZOOM = { "pt-wanted": 0.55, "pt-hibiscus": 0.6 }; // spray can labels: kept as drawn / a fade down the can / zoomed out
 const CAN_X = {
   "pt-stripes": 0.49,
   "pt-sponsor-red": 0.755,
@@ -660,12 +679,28 @@ const CAN_X = {
   "pt-sponsor-black": 0.755,
   "pt-sponsor-yellow": 0.755,
 }; // where the main motif is (share of the width)
+// spray cans drawn as a fade down the can (top, upper, lower and bottom colours) instead of from the paint's picture
+export const CAN_FADE = {};
 export function paintLabel(t, W = 78, H = 183, sheen = true, key) {
   const c = document.createElement("canvas");
   c.width = W;
   c.height = H;
   const g = c.getContext("2d");
-  if (key && !UPRIGHT_PAINTS.has(key) && !SIDE_DESIGN[key] && !CAN_KEEP.has(key)) {
+  if (key && CAN_FADE[key]) {
+    const [top, upper, lower, bottom] = CAN_FADE[key];
+    t = document.createElement("canvas");
+    t.width = W;
+    t.height = H;
+    const tg = t.getContext("2d"),
+      fade = tg.createLinearGradient(0, 0, 0, H);
+    fade.addColorStop(0, top);
+    fade.addColorStop(0.3, upper);
+    fade.addColorStop(0.58, lower);
+    fade.addColorStop(0.85, bottom);
+    tg.fillStyle = fade;
+    tg.fillRect(0, 0, W, H);
+  } // (drawn for the can, not taken from the paint picture)
+  if (key && !UPRIGHT_PAINTS.has(key) && !SIDE_DESIGN[key] && !CAN_KEEP.has(key) && !CAN_FADE[key]) {
     // a can shows more of the design: the paint turned to run up the can (most of its width fits)
     const r = document.createElement("canvas");
     r.width = t.height;

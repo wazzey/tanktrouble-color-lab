@@ -1,8 +1,10 @@
 import { applyBoxStates, roundState } from "./achievements.js";
-import { LOBBY_GAMES, loggedInIds, rpc } from "./game-socket.js";
+import { LOBBY_GAMES, loggedInIds, refreshTanks, rpc } from "./game-socket.js";
+import { openBoxFolder } from "./garage-boxes.js";
 import { GAME_STATE } from "./garage.js";
 import { incognito, shareCall, shareMine, srvOn } from "./look-sharing.js";
 import { isShown } from "./maze-tab.js";
+import { readOnlineList, startOnlineBoxes } from "./online-boxes.js";
 import { toast } from "./panel.js";
 import { SETTINGS, saveSettings } from "./storage.js";
 import { clBadge } from "./team-badges.js";
@@ -137,13 +139,24 @@ export function readOnlineNames() {
   }
   return [...names].sort((a, b) => a.localeCompare(b));
 }
+let onlineListRead = false,
+  onlineListAt = 0; // (the boxes sent online are asked for once each time the page loads)
 export async function onlineFetch() {
-  const r = await shareCall({ op: "online" }).catch(() => null);
+  const r = await shareCall({ op: "online", ol: !onlineListRead || undefined }).catch(() => null);
   onlineErr = !(r && r.ok && r.data);
   BETA = !onlineErr && r.data.beta === true;
+  const listHere = !onlineErr && !onlineListRead;
+  if (listHere) {
+    onlineListRead = true;
+    onlineListAt = r.data.onlineAt;
+    readOnlineList(r.data.onlineBoxes);
+  }
   if (!onlineErr && r.data.boxes) {
     const ids = [...(r.data.boxes.live || []), ...(r.data.boxes.beta || [])].map(String);
-    applyBoxStates(ids);
+    const sentAgain = !listHere && r.data.onlineAt !== onlineListAt;
+    if (applyBoxStates(ids) || sentAgain) {
+      readBoxChange(listHere);
+    }
     try {
       localStorage.setItem("ttclBoxes", JSON.stringify(ids));
     } catch {}
@@ -156,6 +169,18 @@ export async function onlineFetch() {
   }
   onlineDraw();
   return !onlineErr;
+}
+// a box switched on or off from the admin, or sent again: its items come or go, and an open garage shows the folders again, without a refresh
+async function readBoxChange(listHere) {
+  if (!listHere) {
+    onlineListRead = false;
+    await onlineFetch();
+  }
+  refreshTanks(loggedInIds(), true); // (the game drops the garage contents it saved for each tank, so it opens with the change)
+  const form = document.querySelector(".garage form");
+  if (form && form.getClientRects().length) {
+    openBoxFolder("root");
+  }
 }
 export function onlineDraw() {
   const old = document.getElementById("ttclOnline");
@@ -391,6 +416,7 @@ export function startOnline() {
   try {
     applyBoxStates(JSON.parse(localStorage.getItem("ttclBoxes") || "[]").map(String));
   } catch {}
+  startOnlineBoxes();
   {
     {
       let tries = 0;

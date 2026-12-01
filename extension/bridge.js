@@ -226,8 +226,12 @@ import { applyVault, readAccountKey, readDetails, readVault } from "./vault.js";
       if (d.op === "inbox" && d.act === "unmute") {
         return "Let copy " + String(d.kh || "").slice(0, 12) + " message again";
       }
+      if (d.op === "ownerup" && Date.now() >= ownerUpUntil) {
+        return "Send a box to beta testers\n" + String((d.up && d.up.name) || "").slice(0, 60);
+      } // (its items and pictures follow straight after, so they go without asking again)
       return null;
     });
+  let ownerUpUntil = 0;
   const applyOwnerAsk =
     DEV_BUILD &&
     ((what) =>
@@ -394,7 +398,9 @@ import { applyVault, readAccountKey, readDetails, readVault } from "./vault.js";
         d.op === "itemreq" ||
         d.op === "itemmore" ||
         d.op === "community" ||
-        (DEV_BUILD && (d.op === "inbox" || d.op === "alerts" || d.op === "fdraft" || d.op === "owner")))
+        d.op === "opic" ||
+        (DEV_BUILD &&
+          (d.op === "inbox" || d.op === "alerts" || d.op === "fdraft" || d.op === "owner" || d.op === "ownerup")))
     ) {
       // Shared looks: the extension's background page talks to Color Lab's look server, never the page itself.
       // Your tanks' looks are locked to your account's key, or this copy's own key, both kept here.
@@ -438,7 +444,9 @@ import { applyVault, readAccountKey, readDetails, readVault } from "./vault.js";
               note: d.note,
               preview: d.preview,
               orig: d.orig,
+              ol: d.ol,
               adm: DEV_BUILD ? d.adm : undefined,
+              up: DEV_BUILD ? d.up : undefined,
               read: DEV_BUILD ? d.read : undefined,
             },
             (res) => {
@@ -457,7 +465,8 @@ import { applyVault, readAccountKey, readDetails, readVault } from "./vault.js";
           d.op === "watch" ||
           d.op === "latest" ||
           d.op === "crash" ||
-          d.op === "community"
+          d.op === "community" ||
+          d.op === "opic"
         ) {
           send(null);
         } else if (d.op === "online") {
@@ -487,6 +496,9 @@ import { applyVault, readAccountKey, readDetails, readVault } from "./vault.js";
       if (DEV_BUILD && ask) {
         applyOwnerAsk(ask).then((ok) => {
           if (ok) {
+            if (d.op === "ownerup") {
+              ownerUpUntil = Date.now() + 600000;
+            }
             go();
           } else {
             toPage({ type: "shareRes", rid: d.rid, res: { ok: false, status: 0, data: { error: "cancelled" } } });

@@ -8,8 +8,12 @@ import {
   labOpen,
   labThreads,
 } from "./lab.js";
-import { PUBLIC_BOXES } from "../content/laika-trophies.js";
-import { CUSTOM_BOXES } from "./custom-box-art.js";
+import { releaseBox } from "./achievements.js";
+import { GX_ACC, GX_PAINT } from "../content/colours.js";
+import { CAN_FADE, CUSTOM_ART, CUSTOM_ICONS, SIDE_ART, SIDE_PARTS } from "../content/custom-boxes.js";
+import { loadImg } from "../content/images.js";
+import { MAZE_TILE } from "../content/maze-patterns.js";
+import { CUSTOM_BOXES, getCustomArt } from "./custom-box-art.js";
 import { shareCall, srvOn } from "./look-sharing.js";
 import { SETTINGS } from "./storage.js";
 import { D } from "./team-badges.js";
@@ -159,6 +163,7 @@ function adminClose() {
 const TABS = [
   ["overview", "📊 Overview"],
   ["players", "👥 Players"],
+  ["beta", "🧪 Beta"],
   ["moderation", "🛡 Moderation"],
   ["announce", "📢 Announce"],
 ];
@@ -192,7 +197,13 @@ function populateAdmin() {
       esc(d.error) +
       '</p><p class="dim">This copy needs to be trusted as yours on the web admin page (Make it yours), and its id listed in OWNER_COPY.</p>';
   } else {
-    h += { overview: getOverview, players: getPlayers, moderation: getModeration, announce: getAnnounce }[admTab](d);
+    h += {
+      overview: getOverview,
+      players: getPlayers,
+      beta: getBeta,
+      moderation: getModeration,
+      announce: getAnnounce,
+    }[admTab](d);
   }
   L.innerHTML = h + "</div>";
   for (const id in keep) {
@@ -343,22 +354,6 @@ function getPlayers(d) {
       "None.",
       true,
     ) +
-    "<h3>🧪 Beta players (" +
-    (d.betaPlayers || []).length +
-    ')</h3><p class="dim">Their copies get beta access once they prove their account on one, and keep it. Beta is only given while a copy is online. Removing a player takes it from the copies that got it through them.</p>' +
-    '<p><input id="betaName" placeholder="TankTrouble name or player ID"> <button data-a="betaadd">Add to beta</button></p>' +
-    table(
-      ["Name", "Player ID", "Beta copies", "Added", ""],
-      (d.betaPlayers || []).map((r) => [
-        r.name ? esc(r.name) : '<span class="dim">unknown</span>',
-        "<code>" + esc(r.pid) + "</code>",
-        esc(r.copies),
-        '<span class="dim">' + when(r.at) + "</span>",
-        btn({ op: "betadel", pid: r.pid }, "Remove", true),
-      ]),
-      "Nobody yet.",
-    ) +
-    getBoxStates(d) +
     "<h3>Accounts (" +
     users.length +
     ")</h3>" +
@@ -379,12 +374,53 @@ function getPlayers(d) {
   );
 }
 // Boxes that aren't out yet (built in DEV, or switched on from here): off, for beta copies, or for everyone
+// Beta testing on a tab of its own: who has beta, and the boxes not out yet (sending one online, switching it on)
+function getBeta(d) {
+  const beta = d.beta || [],
+    copies = (d.presence || []).filter((p) => p.mine || beta.includes(p.kh));
+  return (
+    "<h3>🧪 Beta copies (" +
+    beta.length +
+    ')</h3><p class="dim">Copies with beta access, and yours. Any other copy can be given beta on the Players tab.</p>' +
+    table(
+      ["Copy", "Playing as", ""],
+      copies.map((p) => [
+        "<code>" + esc(p.kh.slice(0, 10)) + "</code>" + (p.mine ? ' <span class="dim">(yours)</span>' : ""),
+        esc(p.nowAs || p.who || "-"),
+        beta.includes(p.kh)
+          ? btn({ op: "unbeta", hash: p.kh }, "Take beta away", true)
+          : btn({ op: "beta", hash: p.kh }, "🧪 Give beta"),
+      ]),
+      "None.",
+    ) +
+    "<h3>🧪 Beta players (" +
+    (d.betaPlayers || []).length +
+    ')</h3><p class="dim">Their copies get beta access once they prove their account on one, and keep it. Beta is only given while a copy is online. Removing a player takes it from the copies that got it through them.</p>' +
+    '<p><input id="betaName" placeholder="TankTrouble name or player ID"> <button data-a="betaadd">Add to beta</button></p>' +
+    table(
+      ["Name", "Player ID", "Beta copies", "Added", ""],
+      (d.betaPlayers || []).map((r) => [
+        r.name ? esc(r.name) : '<span class="dim">unknown</span>',
+        "<code>" + esc(r.pid) + "</code>",
+        esc(r.copies),
+        '<span class="dim">' + when(r.at) + "</span>",
+        btn({ op: "betadel", pid: r.pid }, "Remove", true),
+      ]),
+      "Nobody yet.",
+    ) +
+    getBoxStates(d)
+  );
+}
 function getBoxStates(d) {
-  const states = {};
+  const states = {},
+    sent = {};
   for (const r of d.boxStates || []) {
     states[r.box] = r.state;
   }
-  const boxes = CUSTOM_BOXES.filter((b) => !b.trophies && (!PUBLIC_BOXES.has(b.id) || states[b.id]));
+  for (const r of d.onlineBoxes || []) {
+    sent[r.box] = r;
+  }
+  const boxes = CUSTOM_BOXES.filter((b) => !b.trophies && (!releaseBox(b.id) || states[b.id]));
   return (
     "<h3>📦 Boxes not out yet (" +
     boxes.length +
@@ -398,13 +434,36 @@ function getBoxStates(d) {
           : states[b.id] === "beta"
             ? '<b style="color:#c9a0ff">🧪 beta copies</b>'
             : '<span class="dim">nobody (only you, in DEV)</span>',
-        (states[b.id] === "beta" ? "" : btn({ op: "boxstate", box: b.id, state: "beta" }, "🧪 Beta")) +
+        (b.id === "testing" ? getSendButton(b.id, sent[b.id]) : "") +
+          (states[b.id] === "beta" ? "" : btn({ op: "boxstate", box: b.id, state: "beta" }, "🧪 Beta")) +
           (states[b.id] === "live" ? "" : btn({ op: "boxstate", box: b.id, state: "live" }, "✅ Everyone")) +
           (states[b.id] ? btn({ op: "boxstate", box: b.id, state: "off" }, "Off", true) : ""),
       ]),
       "Every box is out.",
     )
   );
+}
+// ⬆ Send: shown before the box is first sent, and again only when it has changed since (or the last send stopped part way)
+function getSendButton(id, sent) {
+  const button = (label) => '<button data-a="send:' + esc(id) + '">' + label + "</button>";
+  if (!sent) {
+    return button("⬆ Send to beta");
+  }
+  let info = {};
+  try {
+    info = JSON.parse(sent.info || "{}") || {};
+  } catch {}
+  const status = '<span class="dim">sent ' + when(sent.at) + ", " + sent.items + " items</span> ";
+  if (boxSigs[id] === undefined) {
+    boxSigs[id] = null;
+    readBoxSig(id).catch(() => (boxSigs[id] = ""));
+  }
+  if (boxSigs[id] === null) {
+    return status + '<span class="dim">checking for changes…</span>';
+  }
+  return boxSigs[id] && boxSigs[id] === info.sig && sent.items + sent.pics === info.count
+    ? status + '<span class="ok">✅ up to date</span>'
+    : status + button("⬆ Send new items");
 }
 function getModeration(d) {
   const nm = (r) =>
@@ -588,6 +647,13 @@ async function applyClick(e) {
     adminClose();
     return applyBoxClick(k);
   }
+  if (k.startsWith("send:")) {
+    admMsg = "Sending…";
+    populateAdmin();
+    admMsg = await sendOnlineBox(k.slice(5));
+    await readSummary();
+    return populateAdmin();
+  }
   if ((k === "bcast" || k === "bcstop") && admSure !== k) {
     if (k === "bcast" && !D("bcB").value.trim()) {
       admMsg = "Write a message first";
@@ -677,4 +743,149 @@ export function startAdminPanel() {
     },
     5 * 60 * 1000,
   ); // (unanswered messages for the box's badge)
+}
+
+// ---- sending a box online (Pre-release), for beta copies ----
+// Its items and paints go as the finished pictures this copy draws: the box first (you confirm it), then the items and
+// pictures a few at a time (the server takes 30 uploads a minute). Beta copies pick it up when their page loads
+function canvasPng(pic) {
+  if (!pic) {
+    return "";
+  }
+  if (pic.toDataURL) {
+    return pic.toDataURL("image/png");
+  }
+  const c = document.createElement("canvas");
+  c.width = pic.naturalWidth || pic.width;
+  c.height = pic.naturalHeight || pic.height;
+  c.getContext("2d").drawImage(pic, 0, 0);
+  return c.toDataURL("image/png");
+} // (a canvas, or a picture drawn onto one)
+async function readPicPng(src, width, height) {
+  const img = typeof src === "string" ? await loadImg(src) : null;
+  if (!img) {
+    return "";
+  }
+  const c = document.createElement("canvas");
+  c.width = width;
+  c.height = height;
+  c.getContext("2d").drawImage(img, 0, 0, width, height);
+  return canvasPng(c);
+}
+// what sending a box uploads, and a fingerprint of it (to tell whether the box changed since it was sent)
+async function readBoxParts(box) {
+  const id = box.id,
+    pic = await box.picFn();
+  const boxPic = typeof pic === "string" ? await readPicPng(pic, 280, 280) : canvasPng(pic);
+  const colours = (box.paints || []).filter((p) => !String(p).startsWith("p:"));
+  const items = Object.keys(GX_ACC).filter((key) => GX_ACC[key].box === id),
+    paints = (box.paints || []).filter((p) => String(p).startsWith("p:")).map((p) => p.slice(2)),
+    parts = [];
+  for (const key of items) {
+    await getCustomArt(key);
+    parts.push({
+      kind: "item",
+      box: id,
+      item: key,
+      slot: GX_ACC[key].slot,
+      name: GX_ACC[key].name,
+      art: canvasPng(CUSTOM_ART[key]),
+      icon: canvasPng(CUSTOM_ICONS[key]) || canvasPng(CUSTOM_ART[key]),
+    });
+  }
+  for (const key of paints) {
+    await getCustomArt(key);
+    parts.push({
+      kind: "item",
+      box: id,
+      item: key,
+      slot: "paint",
+      name: GX_PAINT[key].name,
+      art: canvasPng(MAZE_TILE[key]),
+      info: { avg: GX_PAINT[key].avg, can: CAN_FADE[key] },
+    });
+    if (typeof SIDE_ART[key] === "string") {
+      parts.push({ kind: "pic", item: key, part: "side", pic: await readPicPng(SIDE_ART[key], 400, 240) });
+    }
+    if (SIDE_PARTS[key]) {
+      parts.push({ kind: "pic", item: key, part: "parts", pic: await readPicPng(SIDE_PARTS[key], 1600, 240) });
+    }
+  }
+  const bytes = new TextEncoder().encode(JSON.stringify([box.name, boxPic, colours, parts]));
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const sig = Array.from(hash.slice(0, 8), (x) => x.toString(16).padStart(2, "0")).join("");
+  return { boxPic, colours, items, paints, parts, sig };
+}
+const boxSigs = {}; // box -> its fingerprint now, worked out once when the Beta tab first shows it
+async function readBoxSig(id) {
+  const box = CUSTOM_BOXES.find((b) => b.id === id);
+  boxSigs[id] = box ? (await readBoxParts(box)).sig : "";
+  if (admTab === "beta") {
+    populateAdmin();
+  }
+}
+async function sendOnlineBox(id) {
+  const box = CUSTOM_BOXES.find((b) => b.id === id);
+  if (!box) {
+    return "Not sent: no box " + id;
+  }
+  const send = async (up) => {
+    for (let tries = 0; tries < 4; tries++) {
+      const r = await shareCall({ op: "ownerup", up }).catch(() => null);
+      if (r && r.ok && r.data && r.data.ok) {
+        await new Promise((done) => setTimeout(done, 1000));
+        return true;
+      }
+      if (r && r.status !== 429) {
+        admMsg = "Refused: " + ((r.data && r.data.error) || "status " + r.status);
+        return false;
+      }
+      await new Promise((done) => setTimeout(done, r ? 20000 : 3000));
+    } // (too fast for the server, or no answer while you were confirming: wait and try again)
+    admMsg = "no answer from the server";
+    return false;
+  };
+  const { boxPic, colours, items, paints, parts, sig } = await readBoxParts(box);
+  if (
+    !(await send({
+      kind: "box",
+      box: id,
+      name: box.name,
+      pic: boxPic,
+      info: { colours, sig, count: parts.length },
+    }))
+  ) {
+    return "Not sent: " + admMsg;
+  }
+  // a few at a time: up to 16 in one upload, and about 3 MB
+  let sent = 0;
+  while (sent < parts.length) {
+    const list = [];
+    let size = 0;
+    while (sent + list.length < parts.length && list.length < 16) {
+      const next = parts[sent + list.length],
+        nextSize = (next.art || next.pic || "").length + (next.icon || "").length;
+      if (list.length && size + nextSize > 3000000) {
+        break;
+      }
+      list.push(next);
+      size += nextSize;
+    }
+    admMsg = "Sending " + (sent + list.length) + " of " + parts.length + "…";
+    populateAdmin();
+    if (!(await send({ kind: "items", list }))) {
+      return "Stopped after " + sent + " of " + parts.length + ": " + admMsg;
+    }
+    sent += list.length;
+  }
+  boxSigs[id] = sig;
+  return (
+    "⬆ Sent " +
+    box.name +
+    ": " +
+    items.length +
+    " items and " +
+    paints.length +
+    " paints. Switch it to 🧪 Beta to show it"
+  );
 }

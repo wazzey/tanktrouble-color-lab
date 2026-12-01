@@ -539,22 +539,6 @@ for (const id in PATTERN_NAMES) {
   addBackerVariant("front33", "gp" + id, PATTERN_NAMES[id], "gamepaint", { paint: "gp" + id });
 } // (TankTrouble's own pattern paints, shown in the game box each paint comes from)
 GX_ACC["sk-a-turret111"] = { slot: "turret", name: "Sakura Petal Pile", box: "sakura" };
-// Testing: the game's Laurel Wreath (TTOC) and a Crown of Thorns in onyx and in the style boxes' looks, before they're out
-GX_ACC["th-silver"] = { slot: "turret", name: "Crown of Thorns", box: "testing" };
-for (const [kind, name] of [
-  ["ox", "Glowing Onyx"],
-  ["og", "Onyx & Gold"],
-  ["sh", "Shadow"],
-  ["gx", "Cosmic"],
-  ["hv", "Heavenly"],
-  ["hk", "Hacker"],
-  ["ho", "Holo"],
-  ["op", "Opal Holo"],
-  ["cu", "Cursed"],
-]) {
-  GX_ACC["lr-" + kind] = { slot: "turret", name: name + " Laurel", box: "testing" };
-  GX_ACC["th-" + kind] = { slot: "turret", name: name + " Crown of Thorns", box: "testing" };
-}
 EXT_BOXPIC.testing = {
   ramp: [
     [0, [4, 4, 6]],
@@ -601,7 +585,7 @@ export function restyleAcc(img, kind, W, H) {
                 : [c2, 0, x2];
     return [(a + m2) * 255, (b2 + m2) * 255, (e + m2) * 255];
   };
-  // Onyx & Gold: where the item's own picture starts and ends, so the gold sits at its base
+  // the onyx-and-gold style (og): where the item's own picture starts and ends, so the gold sits at its base
   let top = 0,
     bottom = H;
   if (kind === "og") {
@@ -717,7 +701,7 @@ export function restyleAcc(img, kind, W, H) {
       r = mix(stone[0], gold[0], k);
       gg = mix(stone[1], gold[1], k);
       b = mix(stone[2], gold[2], k);
-    } // polished black onyx (Onyx & Gold turns gold towards its base)
+    } // polished black onyx (og turns gold towards its base)
     else if (kind === "gx") {
       const n =
           0.5 + 0.25 * Math.sin(x / (14 * sx) + y / (25 * sx)) + 0.25 * Math.sin(x / (9 * sx) - y / (15 * sx) + 2),
