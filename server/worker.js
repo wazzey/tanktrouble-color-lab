@@ -290,6 +290,9 @@ async function ensureTables(env) {
   try {
     await env.DB.prepare("ALTER TABLE replies ADD COLUMN item INTEGER").run();
   } catch {} // (the Community item an approved request's reply is about)
+  try {
+    await env.DB.prepare("ALTER TABLE community_items ADD COLUMN beta INTEGER").run();
+  } catch {} // (an item being tested: only beta copies get it in their garage)
   for (const t of ["bcast", "bcast_log"]) {
     try {
       await env.DB.prepare("ALTER TABLE " + t + " ADD COLUMN zip INTEGER").run();
@@ -1120,15 +1123,26 @@ const isOwner = async (env, kh) => {
   } // (OWNER_COPY lists the owner's copies by their full 64-character id, comma-separated)
   return !!(await env.DB.prepare("SELECT 1 FROM trusted WHERE hash = ?").bind(kh).first());
 }; // (the owner's own copy only: inbox, alerts and the full online list)
-// Beta access for a copy: given by hand, or once a player on the beta list proves their account on it (then kept by the copy)
-async function readBeta(env, kh) {
+// Beta access for a copy: given by hand, or once a player on the beta list proves their account on it (then kept by the copy).
+// An account proven with its own key counts when the copy shows that key (its hash is in keyHashes).
+const readKeyHashes = (keys) =>
+  Promise.all(
+    (Array.isArray(keys) ? keys : [])
+      .filter((k) => typeof k === "string" && KEY.test(k))
+      .slice(0, 8)
+      .map(sha256),
+  ); // (a copy's accounts' own keys, as the hashes they're proven with)
+async function readBeta(env, kh, keyHashes = []) {
   if (await env.DB.prepare("SELECT 1 FROM beta_copies WHERE hash = ?").bind(kh).first()) {
     return true;
   }
+  const hashes = [kh, ...keyHashes].slice(0, 9);
   const proved = await env.DB.prepare(
-    "SELECT v.pid FROM verified v JOIN beta_players b ON b.pid = v.pid WHERE v.keyhash = ? LIMIT 1",
+    "SELECT v.pid FROM verified v JOIN beta_players b ON b.pid = v.pid WHERE v.keyhash IN (" +
+      hashes.map(() => "?").join(",") +
+      ") LIMIT 1",
   )
-    .bind(kh)
+    .bind(...hashes)
     .first();
   if (!proved) {
     return false;
@@ -2743,6 +2757,7 @@ async function sendItemRequest(env, req) {
           type: 1,
           components: [
             { type: 2, style: 3, label: "Approve", custom_id: "ireqok:" + rid },
+            { type: 2, style: 1, label: "🧪 Beta test", custom_id: "ireqbeta:" + rid },
             { type: 2, style: 4, label: "Reject", custom_id: "ireqno:" + rid },
             { type: 2, style: 2, label: "Adjust", custom_id: "ireqfix:" + rid },
             { type: 2, style: 1, label: "Reply", custom_id: "reply:" + fid },
@@ -2872,7 +2887,7 @@ async function itemAction(env, i, id, reply) {
       data: { content: i.message.content + "\n" + (n ? "✅ Allowed " + n + " more" : "❌ Not now"), components: [] },
     });
   }
-  const m = /^(ireqok|ireqno|ireqfix|ireqnosend|ireqfixsend|ireqdel):(\d+)$/.exec(id),
+  const m = /^(ireqok|ireqbeta|ireqrel|ireqno|ireqfix|ireqnosend|ireqfixsend|ireqdel):(\d+)$/.exec(id),
     rq = m && (await env.DB.prepare("SELECT * FROM item_requests WHERE id = ?").bind(Number(m[2])).first());
   if (!rq) {
     return reply({ type: 4, data: { content: "That request isn't there any more.", flags: 64 } });
@@ -2922,7 +2937,20 @@ async function itemAction(env, i, id, reply) {
       },
     });
   }
-  if (rq.status !== "waiting" && !(m[1] === "ireqok" && rq.status === "removed")) {
+  if (m[1] === "ireqrel") {
+    const r = await env.DB.prepare("UPDATE community_items SET beta = 0 WHERE id = ? AND beta = 1").bind(rq.id).run();
+    if (!(r.meta && r.meta.changes)) {
+      return reply({ type: 4, data: { content: "It isn't being tested any more.", flags: 64 } });
+    }
+    return reply({
+      type: 7,
+      data: {
+        content: i.message.content + "\n✅ Released: in the Community box for everyone (within 5 minutes)",
+        components: [{ type: 1, components: [{ type: 2, style: 4, label: "Remove", custom_id: "ireqdel:" + rq.id }] }],
+      },
+    });
+  }
+  if (rq.status !== "waiting" && !((m[1] === "ireqok" || m[1] === "ireqbeta") && rq.status === "removed")) {
     return reply({ type: 4, data: { content: "Already " + rq.status + ".", flags: 64 } });
   } // (a removed item can be put back)
   if (m[1] === "ireqfixsend") {
@@ -2957,25 +2985,28 @@ async function itemAction(env, i, id, reply) {
       },
     });
   }
-  const ok = m[1] === "ireqok",
+  const beta = m[1] === "ireqbeta",
+    ok = m[1] === "ireqok" || beta,
     why = ok ? "" : text(0);
   await env.DB.prepare("UPDATE item_requests SET status = ? WHERE id = ?")
     .bind(ok ? "approved" : "rejected", rq.id)
     .run();
   if (ok) {
     await env.DB.prepare(
-      "INSERT OR REPLACE INTO community_items (id, name, slot, credit, pic, place, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO community_items (id, name, slot, credit, pic, place, at, beta) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
-      .bind(rq.id, rq.name, rq.slot, rq.credit, rq.pic, rq.place, Date.now())
+      .bind(rq.id, rq.name, rq.slot, rq.credit, rq.pic, rq.place, Date.now(), beta ? 1 : 0)
       .run();
   }
   if (rq.fid && rq.status === "waiting") {
     await env.DB.prepare("INSERT INTO replies (fid, text, at, item) VALUES (?, ?, ?, ?)")
       .bind(
         rq.fid,
-        ok
-          ? "✅ Your item " + rq.name + " was added! It's in the garage's Community box for everyone 🧩"
-          : "Your item " + rq.name + " wasn't added" + (why ? ": " + why : ""),
+        beta
+          ? "🧪 Your item " + rq.name + " is being tested: beta testers have it in their garage's Beta Testing box"
+          : ok
+            ? "✅ Your item " + rq.name + " was added! It's in the garage's Community box for everyone 🧩"
+            : "Your item " + rq.name + " wasn't added" + (why ? ": " + why : ""),
         Date.now(),
         ok ? rq.id : null,
       )
@@ -2985,10 +3016,26 @@ async function itemAction(env, i, id, reply) {
     type: 7,
     data: {
       content:
-        i.message.content + "\n" + (ok ? "✅ Approved: in the Community box" : "❌ Rejected" + (why ? ": " + why : "")),
-      components: ok
-        ? [{ type: 1, components: [{ type: 2, style: 4, label: "Remove", custom_id: "ireqdel:" + rq.id }] }]
-        : [],
+        i.message.content +
+        "\n" +
+        (beta
+          ? "🧪 In testing: in the Beta Testing box for beta copies only (within a few minutes)"
+          : ok
+            ? "✅ Approved: in the Community box"
+            : "❌ Rejected" + (why ? ": " + why : "")),
+      components: beta
+        ? [
+            {
+              type: 1,
+              components: [
+                { type: 2, style: 3, label: "Release to everyone", custom_id: "ireqrel:" + rq.id },
+                { type: 2, style: 4, label: "Remove", custom_id: "ireqdel:" + rq.id },
+              ],
+            },
+          ]
+        : ok
+          ? [{ type: 1, components: [{ type: 2, style: 4, label: "Remove", custom_id: "ireqdel:" + rq.id }] }]
+          : [],
     },
   });
 }
@@ -5357,12 +5404,16 @@ export default {
       if (req.method === "POST") {
         let b = null;
         try {
-          b = JSON.parse((await req.text()).slice(0, 300));
+          b = JSON.parse((await req.text()).slice(0, 1200)); // (its key and up to 8 account keys)
         } catch {}
         if (b && typeof b.key === "string" && KEY.test(b.key)) {
           const kh = await sha256(b.key);
           await touchPresence(env, kh, req);
-          return json(Object.assign({}, await publicOnline(env, now), { beta: await readBeta(env, kh) })); // (everyone sees the same list, the owner's copy included, and only this copy's own beta access)
+          return json(
+            Object.assign({}, await publicOnline(env, now), {
+              beta: await readBeta(env, kh, await readKeyHashes(b.keys)),
+            }),
+          ); // (everyone sees the same list, the owner's copy included, and only this copy's own beta access)
         }
       }
       return json(out);
@@ -5383,12 +5434,32 @@ export default {
       return url.pathname === "/v1/itemreq" ? sendItemRequest(env, req) : askMoreRequests(env, req);
     }
     if (url.pathname === "/v1/community") {
+      // the Community box. Asked with a copy's key (from v1.5.3), a beta copy also gets the items being tested
       await ensureTables(env);
+      let beta = false;
+      if (req.method === "POST") {
+        if (await slowDown(env, req, "read", ctx)) {
+          return json({ error: "slow down" }, 429);
+        }
+        let b = null;
+        try {
+          b = JSON.parse((await req.text()).slice(0, 1200));
+        } catch {}
+        beta = !!(
+          b &&
+          typeof b.key === "string" &&
+          KEY.test(b.key) &&
+          (await readBeta(env, await sha256(b.key), await readKeyHashes(b.keys)))
+        );
+      }
       const { results } = await env.DB.prepare(
-        "SELECT id, name, slot, credit, place, at FROM community_items ORDER BY id",
+        "SELECT id, name, slot, credit, place, at, beta FROM community_items" +
+          (beta ? "" : " WHERE COALESCE(beta, 0) = 0") +
+          " ORDER BY id",
       ).all();
       return json(
         {
+          beta,
           items: (results || []).map((r) => ({
             key: "cm-" + r.id,
             name: r.name,
@@ -5396,11 +5467,25 @@ export default {
             credit: r.credit,
             place: JSON.parse(r.place),
             at: r.at,
+            beta: r.beta === 1,
           })),
         },
         200,
-        { "Cache-Control": "public, max-age=300" },
+        req.method === "POST" ? {} : { "Cache-Control": "public, max-age=300" },
       );
+    }
+    if (/^\/v1\/community\/\d+\.json$/.test(url.pathname)) {
+      // one item someone is wearing (a tester's item being tested, say): its placement, so any copy can draw it on their tank
+      await ensureTables(env);
+      const r = await env.DB.prepare("SELECT id, name, slot, place FROM community_items WHERE id = ?")
+        .bind(Number(url.pathname.slice(14, -5)))
+        .first();
+      if (!r) {
+        return json({ error: "not found" }, 404);
+      }
+      return json({ key: "cm-" + r.id, name: r.name, slot: r.slot, place: JSON.parse(r.place) }, 200, {
+        "Cache-Control": "public, max-age=300",
+      });
     }
     if (/^\/v1\/community\/\d+\.png$/.test(url.pathname)) {
       await ensureTables(env);

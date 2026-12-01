@@ -394,11 +394,12 @@ import { applyVault, readAccountKey, readDetails, readVault } from "./vault.js";
         d.op === "itemreq" ||
         d.op === "itemmore" ||
         d.op === "community" ||
+        d.op === "cmitem" ||
         (DEV_BUILD && (d.op === "inbox" || d.op === "alerts" || d.op === "fdraft" || d.op === "owner")))
     ) {
       // Shared looks: the extension's background page talks to Color Lab's look server, never the page itself.
       // Your tanks' looks are locked to your account's key, or this copy's own key, both kept here.
-      const send = (key) => {
+      const send = (key, keys) => {
         try {
           chrome.runtime.sendMessage(
             {
@@ -408,6 +409,7 @@ import { applyVault, readAccountKey, readDetails, readVault } from "./vault.js";
               pid: d.pid,
               look: d.look,
               key,
+              keys,
               text: d.text,
               image: d.image,
               images: d.images,
@@ -450,15 +452,21 @@ import { applyVault, readAccountKey, readDetails, readVault } from "./vault.js";
         }
       };
       const go = () => {
-        if (
-          d.op === "get" ||
-          d.op === "teams" ||
-          d.op === "watch" ||
-          d.op === "latest" ||
-          d.op === "crash" ||
-          d.op === "community"
-        ) {
+        if (d.op === "get" || d.op === "teams" || d.op === "watch" || d.op === "latest" || d.op === "crash") {
           send(null);
+        } else if (d.op === "online" || d.op === "community") {
+          // the copy's key, and its accounts' own keys (proof of the accounts on it, for beta access)
+          Promise.all([readCopyKey(), readVault()])
+            .then(([key, vault]) =>
+              send(
+                key,
+                Object.values(vault)
+                  .map((entry) => entry && entry.k)
+                  .filter((k) => /^[0-9a-f]{64}$/.test(String(k)))
+                  .slice(0, 8),
+              ),
+            )
+            .catch(() => send(null));
         } else {
           keyFor(d)
             .catch(() => readCopyKey())

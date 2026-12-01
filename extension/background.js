@@ -214,8 +214,17 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     url = SHARE_BASE + "/v1/alerts";
     opt = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: m.key }) };
   } else if (m.op === "community") {
-    // the Community box: approved player-made items, each with its picture
-    fetch(SHARE_BASE + "/v1/community")
+    // the Community box: approved player-made items, each with its picture (a beta copy also gets the ones being tested)
+    fetch(
+      SHARE_BASE + "/v1/community",
+      /^[0-9a-f]{64}$/.test(String(m.key || ""))
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ key: m.key, keys: m.keys }),
+          }
+        : undefined,
+    )
       .then((r) => r.json())
       .then(async (data) => {
         const items = (Array.isArray(data && data.items) ? data.items : []).slice(0, 300);
@@ -232,7 +241,27 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
             it.pic = "";
           }
         }
-        reply({ ok: true, data: { items } });
+        reply({ ok: true, data: { beta: data.beta === true, items } });
+      })
+      .catch(() => reply({ ok: false }));
+    return true;
+  } else if (m.op === "cmitem" && /^cm-\d{1,9}$/.test(String(m.name || ""))) {
+    // one Community item someone is wearing that this copy hasn't got (a tester's item being tested): drawn on their tank
+    const n = String(m.name).slice(3);
+    Promise.all([fetch(SHARE_BASE + "/v1/community/" + n + ".json"), fetch(SHARE_BASE + "/v1/community/" + n + ".png")])
+      .then(async ([info, picture]) => {
+        if (!info.ok || !picture.ok) {
+          reply({ ok: false });
+          return;
+        }
+        const item = await info.json(),
+          bytes = new Uint8Array(await picture.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 8192) {
+          bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        }
+        item.pic = "data:image/png;base64," + btoa(bin);
+        reply({ ok: true, data: item });
       })
       .catch(() => reply({ ok: false }));
     return true;
@@ -273,7 +302,11 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   } else if (m.op === "online" && /^[0-9a-f]{64}$/.test(String(m.key || ""))) {
     // how many Color Lab players are online (and who, for the owner's copy)
     url = SHARE_BASE + "/v1/online";
-    opt = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: m.key }) };
+    opt = {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: m.key, keys: m.keys }),
+    };
   } else if ((m.op === "report" || m.op === "vstart" || m.op === "vcheck") && pid) {
     // report a shared look / prove a tank is yours
     url = SHARE_BASE + (m.op === "report" ? "/v1/report" : m.op === "vstart" ? "/v1/verify/start" : "/v1/verify/check");

@@ -6,6 +6,7 @@ import { isRewardKey } from "../content/laika.js";
 import { MAZE_TILE } from "../content/maze-patterns.js";
 import { drawPartFx } from "../content/tank-icon.js";
 import { ASSET_MAP, getAssetMap } from "./assets.js";
+import { readSeenItem } from "./community.js";
 import { customAccValue, getCustomArt, isCustomKey } from "./custom-box-art.js";
 import { artOf, customBoxSheet, picCacheLoad, picCacheSave } from "./garage-boxes.js";
 import { BONE_CARRIER, getTrophyArt, trophyKeyArt } from "./trophy-art.js";
@@ -184,11 +185,13 @@ export function startDrawSwap() {
             trophyKeyArt(rep);
           } else if (isCustomKey(rep)) {
             getCustomArt(rep);
+          } else if (/^cm-\d+$/.test(rep)) {
+            readSeenItem(rep);
           }
         }
         // ...and until then never the stand-in picture it's carried on (the game's Halloween pattern, or another item):
         // a paint shows its main colour, an item nothing
-        if (rep && !f && isCustomKey(rep)) {
+        if (rep && !f && (isCustomKey(rep) || /^cm-\d+$/.test(rep))) {
           const pa = GX_PAINT[rep];
           if (!pa || !pa.avg) {
             return;
