@@ -539,6 +539,32 @@ for (const id in PATTERN_NAMES) {
   addBackerVariant("front33", "gp" + id, PATTERN_NAMES[id], "gamepaint", { paint: "gp" + id });
 } // (TankTrouble's own pattern paints, shown in the game box each paint comes from)
 GX_ACC["sk-a-turret111"] = { slot: "turret", name: "Sakura Petal Pile", box: "sakura" };
+// Testing: the game's Laurel Wreath (TTOC) and a Crown of Thorns in onyx and in the style boxes' looks, before they're out
+GX_ACC["th-silver"] = { slot: "turret", name: "Crown of Thorns", box: "testing" };
+for (const [kind, name] of [
+  ["ox", "Glowing Onyx"],
+  ["og", "Onyx & Gold"],
+  ["sh", "Shadow"],
+  ["gx", "Cosmic"],
+  ["hv", "Heavenly"],
+  ["hk", "Hacker"],
+  ["ho", "Holo"],
+  ["op", "Opal Holo"],
+  ["cu", "Cursed"],
+]) {
+  GX_ACC["lr-" + kind] = { slot: "turret", name: name + " Laurel", box: "testing" };
+  GX_ACC["th-" + kind] = { slot: "turret", name: name + " Crown of Thorns", box: "testing" };
+}
+EXT_BOXPIC.testing = {
+  ramp: [
+    [0, [4, 4, 6]],
+    [0.4, [30, 28, 36]],
+    [0.7, [150, 110, 30]],
+    [0.9, [240, 200, 90]],
+    [1, [255, 248, 210]],
+  ],
+  overlay() {},
+};
 GX_ACC["sk-a-front107"] = { slot: "front", name: "Sakura Petal Drift", box: "sakura" }; // the game's snow, as cherry blossom
 export function restyleAcc(img, kind, W, H) {
   W = W || img.naturalWidth || img.width;
@@ -575,6 +601,20 @@ export function restyleAcc(img, kind, W, H) {
                 : [c2, 0, x2];
     return [(a + m2) * 255, (b2 + m2) * 255, (e + m2) * 255];
   };
+  // Onyx & Gold: where the item's own picture starts and ends, so the gold sits at its base
+  let top = 0,
+    bottom = H;
+  if (kind === "og") {
+    top = H;
+    bottom = 0;
+    for (let i = 3; i < d.length; i += 4) {
+      if (d[i] > 20) {
+        const y = Math.floor((i - 3) / 4 / W);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+    }
+  }
   // Heavenly: stretch each item's own grey range so black items turn pearl too (not a dark blotch)
   let L0 = 0,
     L1 = 1;
@@ -625,6 +665,8 @@ export function restyleAcc(img, kind, W, H) {
         r = mix(18, 40, k);
         gg = mix(4, 10, k);
         b = mix(22, 40, k);
+      } else if (kind === "ox" || kind === "og") {
+        r = gg = b = mix(0, 6, k);
       } else {
         r = mix(16, 30, k);
         gg = mix(8, 16, k);
@@ -666,6 +708,16 @@ export function restyleAcc(img, kind, W, H) {
       gg = mix(8, 30, t);
       b = mix(46, mix(120, 70, vein), t);
     } // sealed violet with crimson running through it
+    else if (kind === "ox" || kind === "og") {
+      const t = Math.pow(l, 2.2),
+        stone = [mix(0, 120, t), mix(0, 118, t), mix(1, 134, t)];
+      const gold = [mix(170, 255, l), mix(115, 236, l), mix(15, 160, l)],
+        down = Math.max(0, Math.min(1, ((y - top) / Math.max(1, bottom - top) - 0.6) / 0.35)),
+        k = kind === "og" ? down * down * (3 - 2 * down) : 0;
+      r = mix(stone[0], gold[0], k);
+      gg = mix(stone[1], gold[1], k);
+      b = mix(stone[2], gold[2], k);
+    } // polished black onyx (Onyx & Gold turns gold towards its base)
     else if (kind === "gx") {
       const n =
           0.5 + 0.25 * Math.sin(x / (14 * sx) + y / (25 * sx)) + 0.25 * Math.sin(x / (9 * sx) - y / (15 * sx) + 2),
@@ -707,13 +759,18 @@ export function restyleAcc(img, kind, W, H) {
           ? "rgba(0,255,65,.8)"
           : kind === "sh"
             ? "rgba(140,80,255,.85)"
-            : kind === "cu"
-              ? "rgba(220,30,60,.8)"
-              : kind === "gx"
-                ? "rgba(120,170,255,.85)"
-                : "rgba(255,225,140,.9)";
-  og.shadowBlur = 9 * sx;
+            : kind === "ox" || kind === "og"
+              ? "rgba(0,0,0,1)"
+              : kind === "cu"
+                ? "rgba(220,30,60,.8)"
+                : kind === "gx"
+                  ? "rgba(120,170,255,.85)"
+                  : "rgba(255,225,140,.9)";
+  og.shadowBlur = (kind === "ox" || kind === "og" ? 16 : 9) * sx;
   og.drawImage(c, 0, 0);
+  if (kind === "ox" || kind === "og") {
+    og.drawImage(c, 0, 0);
+  } // (a black glow needs a second pass to show)
   og.restore();
   return o;
 }

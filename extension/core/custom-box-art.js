@@ -216,7 +216,7 @@ export function customTitle(key) {
 // picture came back from the saved copy draws it again rather than showing the worn picture cropped
 export const drawsOwnShelf = (key) =>
   BACKER_VARIANTS[key] !== undefined ||
-  /^(sh|gx|hv|hk|ho|op|cu)-a-|^(sh|gx)-haz(mat|hose)$/.test(key) ||
+  /^(sh|gx|hv|hk|ho|op|cu)-a-|^(sh|gx)-haz(mat|hose)$|^(lr|th)-/.test(key) ||
   customBoxByPrefix(key) !== undefined;
 // A game item's own shelf picture (front-on, as the game's boxes show it) painted the way its worn picture was. It is
 // placed as if it were the worn picture, so a pattern comes out the size and place it has on the tank instead of
@@ -631,24 +631,38 @@ function drawCustomArt(key) {
       });
     return customReq[key];
   }
-  if (/^(sh|gx|hv|hk|ho|op|cu)-a-[a-z]+\d+$/.test(key)) {
-    // a game accessory in Shadow / Cosmic / Heavenly / Hacker / Holo / Cursed style
-    const kind = key.slice(0, 2),
-      item = key.slice(5);
+  const styled =
+    /^(sh|gx|hv|hk|ho|op|cu)-a-([a-z]+\d+)$/.exec(key) || /^(?:lr|th)-(sh|gx|hv|hk|ho|op|cu|ox|og|silver)$/.exec(key);
+  if (styled) {
+    // a game accessory in Shadow / Cosmic / Heavenly / Hacker / Holo / Cursed / onyx style (a Laurel: the game's Laurel
+    // Wreath; a Crown of Thorns: Color Lab's own picture, whose shelf picture is already front-on)
+    const kind = styled[1],
+      item = styled[2] || "turret50",
+      thorns = key.startsWith("th-"),
+      paint = (pic, width, height) => {
+        if (kind !== "silver") {
+          return restyleAcc(pic, kind, width, height);
+        }
+        const plain = document.createElement("canvas");
+        plain.width = width;
+        plain.height = height;
+        plain.getContext("2d").drawImage(pic, 0, 0, width, height);
+        return plain;
+      };
     customReq[key] = getAssetMap()
       .then(async (map) => {
-        const u = map["acc640/" + item] || map["accessories/" + item],
-          [img, ic] = await Promise.all([
-            u ? loadImg(u) : null,
-            map["accIcon/" + item] ? loadImg(map["accIcon/" + item]) : null,
-          ]);
+        const u = thorns ? "ttcl-art:6f180710f2f4.webp" : map["acc640/" + item] || map["accessories/" + item],
+          iconUrl = thorns ? "ttcl-art:526462e10445.webp" : map["accIcon/" + item],
+          [img, ic] = await Promise.all([u ? loadImg(u) : null, iconUrl ? loadImg(iconUrl) : null]);
         if (!img) {
           return null;
         }
-        CUSTOM_ICONS[key] = ic
-          ? readShelfLike(ic, img, (pic, width, height) => restyleAcc(pic, kind, width, height))
-          : null;
-        const c = restyleAcc(img, kind, 640, 384);
+        if (thorns) {
+          CUSTOM_ICONS[key] = ic ? paint(ic, ic.naturalWidth, ic.naturalHeight) : null;
+        } else {
+          CUSTOM_ICONS[key] = ic ? readShelfLike(ic, img, paint) : null;
+        }
+        const c = paint(img, 640, 384);
         CUSTOM_ART[key] = c;
         afterCustomArt(key);
         return c;
@@ -2068,6 +2082,14 @@ export function startCustomBoxArt() {
         "0xf2e6c8",
         "0x0c101c",
       ],
+    },
+    // Testing: items before they're out (Laurel Wreaths, Crowns of Thorns). Only DEV and beta copies the admin lets in
+    {
+      id: "testing",
+      name: "Testing",
+      picFn: () => themedBoxPic("testing"),
+      items: "testing",
+      paints: [],
     },
     // Community: items players made themselves, approved by the Color Lab team (they come from the server)
     {

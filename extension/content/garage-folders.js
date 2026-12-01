@@ -40,6 +40,7 @@ export const BOX_GROUPS = [
   { id: "nature", name: "Nature", icon: "🌴", color: "#2fb070", boxes: ["safari", "deepsea", "tropical"] },
   { id: "community", name: "Community", icon: "🧩", color: "#20b8a8", boxes: ["community"] },
   { id: "ttoc", name: "TTOC", icon: "🎖", color: "#d4a017", boxes: TTOC_THEMES.map((t) => t.id) },
+  { id: "testing", name: "Testing", icon: "🧪", color: "#c9a0ff", boxes: ["testing"] },
 ];
 export const isLabBoxId = (id) => Number(id) >= 9000;
 export const groupOfBox = (id) => {
@@ -118,6 +119,7 @@ export const CUSTOM_BOX_IDS = {
   betaho: 9077,
   betaop: 9078,
   betacu: 9079,
+  testing: 9080,
 };
 TTOC_THEMES.forEach((t, i) => {
   CUSTOM_BOX_IDS[t.id] = 9030 + i;
