@@ -24,7 +24,7 @@ Color Lab reads TankTrouble's own game messages in the page so it can recolour t
 
 ### Your keys
 
-Each account you log in with gets its own key, made on your computer from the account's email, player ID and oldest laboratory message, so every computer you use makes the same one. The key is sent with that account's requests, and the server only keeps a one-way hash of it, which ties your shared look, proofs, backup and messages to your account. TankTrouble's own website can read those details while you're logged in, so a script running on tanktrouble.com could work the key out too, the same way Color Lab does. An account without an email, or that has never sent a message to the laboratory, uses your copy's random key instead, so on a new computer (or if that key is lost) it proves the tank again before its backup comes back.
+Each account you log in with gets its own key, made on your computer from the account's email, player ID and oldest laboratory message, so every computer you use makes the same one. The key is sent with that account's requests and with your copy's online status, and the server only keeps a one-way hash of it, which ties your shared look, proofs, backup and messages to your account. TankTrouble's own website can read those details while you're logged in, so a script running on tanktrouble.com could work the key out too, the same way Color Lab does. An account without an email, or that has never sent a message to the laboratory, uses your copy's random key instead, so on a new computer (or if that key is lost) it proves the tank again before its backup comes back.
 
 Each copy of Color Lab also makes a random key, sent with its online status and its own messages. The server only keeps a one-way hash of it.
 
