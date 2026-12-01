@@ -394,7 +394,6 @@ import { applyVault, readAccountKey, readDetails, readVault } from "./vault.js";
         d.op === "itemreq" ||
         d.op === "itemmore" ||
         d.op === "community" ||
-        d.op === "cmitem" ||
         (DEV_BUILD && (d.op === "inbox" || d.op === "alerts" || d.op === "fdraft" || d.op === "owner")))
     ) {
       // Shared looks: the extension's background page talks to Color Lab's look server, never the page itself.
@@ -452,9 +451,16 @@ import { applyVault, readAccountKey, readDetails, readVault } from "./vault.js";
         }
       };
       const go = () => {
-        if (d.op === "get" || d.op === "teams" || d.op === "watch" || d.op === "latest" || d.op === "crash") {
+        if (
+          d.op === "get" ||
+          d.op === "teams" ||
+          d.op === "watch" ||
+          d.op === "latest" ||
+          d.op === "crash" ||
+          d.op === "community"
+        ) {
           send(null);
-        } else if (d.op === "online" || d.op === "community") {
+        } else if (d.op === "online") {
           // the copy's key, and its accounts' own keys (proof of the accounts on it, for beta access)
           Promise.all([readCopyKey(), readVault()])
             .then(([key, vault]) =>

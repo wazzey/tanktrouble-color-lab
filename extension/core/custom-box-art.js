@@ -2077,14 +2077,6 @@ export function startCustomBoxArt() {
       items: "community",
       paints: [],
     },
-    // Beta Testing: Community items being tested, only on beta copies
-    {
-      id: "betatest",
-      name: "Beta Testing",
-      picFn: () => themedBoxPic("betatest"),
-      items: "betatest",
-      paints: [],
-    },
     // Streetwear: headphones, beanies, sneakers, chains, a boombox and a hoodie hood
     {
       id: "backer",

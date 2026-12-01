@@ -1,4 +1,4 @@
-import { roundState } from "./achievements.js";
+import { applyBoxStates, roundState } from "./achievements.js";
 import { LOBBY_GAMES, loggedInIds, rpc } from "./game-socket.js";
 import { GAME_STATE } from "./garage.js";
 import { incognito, shareCall, shareMine, srvOn } from "./look-sharing.js";
@@ -141,6 +141,13 @@ export async function onlineFetch() {
   const r = await shareCall({ op: "online" }).catch(() => null);
   onlineErr = !(r && r.ok && r.data);
   BETA = !onlineErr && r.data.beta === true;
+  if (!onlineErr && r.data.boxes) {
+    const ids = [...(r.data.boxes.live || []), ...(r.data.boxes.beta || [])].map(String);
+    applyBoxStates(ids);
+    try {
+      localStorage.setItem("ttclBoxes", JSON.stringify(ids));
+    } catch {}
+  } // (saved, so a beta copy's test boxes still show offline)
   if (!onlineErr) {
     onlineData = r.data;
     try {
@@ -381,6 +388,9 @@ export function startOnline() {
   try {
     onlineData = JSON.parse(localStorage.getItem("ttclOnlineLast") || "null");
   } catch {} // the last list shows at once while the fresh one loads
+  try {
+    applyBoxStates(JSON.parse(localStorage.getItem("ttclBoxes") || "[]").map(String));
+  } catch {}
   {
     {
       let tries = 0;

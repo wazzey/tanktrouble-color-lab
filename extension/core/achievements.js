@@ -23,6 +23,19 @@ export const syncDevTrophies = () => {
   DEV_TROPHIES = DEV_BUILD && !SETTINGS.devOff;
 };
 export const boxOpen = (id) => DEV_TROPHIES || PUBLIC_BOXES.has(id);
+// Boxes not out yet, switched on from the admin: for everyone, or for beta copies only. A box that was already open stays open
+let serverBoxes = [];
+export function applyBoxStates(ids) {
+  for (const id of serverBoxes) {
+    if (!ids.includes(id)) {
+      PUBLIC_BOXES.delete(id);
+    }
+  }
+  serverBoxes = ids.filter((id) => serverBoxes.includes(id) || !PUBLIC_BOXES.has(id));
+  for (const id of ids) {
+    PUBLIC_BOXES.add(id);
+  }
+}
 const trophyEarned = (key) => {
   const t = trophyByKey(key);
   if (!t) {

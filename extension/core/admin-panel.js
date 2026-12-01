@@ -8,6 +8,8 @@ import {
   labOpen,
   labThreads,
 } from "./lab.js";
+import { PUBLIC_BOXES } from "../content/laika-trophies.js";
+import { CUSTOM_BOXES } from "./custom-box-art.js";
 import { shareCall, srvOn } from "./look-sharing.js";
 import { SETTINGS } from "./storage.js";
 import { D } from "./team-badges.js";
@@ -356,6 +358,7 @@ function getPlayers(d) {
       ]),
       "Nobody yet.",
     ) +
+    getBoxStates(d) +
     "<h3>Accounts (" +
     users.length +
     ")</h3>" +
@@ -372,6 +375,34 @@ function getPlayers(d) {
       ]),
       "None yet.",
       true,
+    )
+  );
+}
+// Boxes that aren't out yet (built in DEV, or switched on from here): off, for beta copies, or for everyone
+function getBoxStates(d) {
+  const states = {};
+  for (const r of d.boxStates || []) {
+    states[r.box] = r.state;
+  }
+  const boxes = CUSTOM_BOXES.filter((b) => !b.trophies && (!PUBLIC_BOXES.has(b.id) || states[b.id]));
+  return (
+    "<h3>📦 Boxes not out yet (" +
+    boxes.length +
+    ')</h3><p class="dim">Boxes in this version of Color Lab that players can\'t see. 🧪 Beta shows one to beta copies only (they keep it offline), ✅ Everyone shows it to all players, Off hides it again. No update needed: copies pick it up within a minute.</p>' +
+    table(
+      ["Box", "Shown to", ""],
+      boxes.map((b) => [
+        esc(b.name) + ' <span class="dim">' + esc(b.id) + "</span>",
+        states[b.id] === "live"
+          ? '<span class="ok">✅ everyone</span>'
+          : states[b.id] === "beta"
+            ? '<b style="color:#c9a0ff">🧪 beta copies</b>'
+            : '<span class="dim">nobody (only you, in DEV)</span>',
+        (states[b.id] === "beta" ? "" : btn({ op: "boxstate", box: b.id, state: "beta" }, "🧪 Beta")) +
+          (states[b.id] === "live" ? "" : btn({ op: "boxstate", box: b.id, state: "live" }, "✅ Everyone")) +
+          (states[b.id] ? btn({ op: "boxstate", box: b.id, state: "off" }, "Off", true) : ""),
+      ]),
+      "Every box is out.",
     )
   );
 }
