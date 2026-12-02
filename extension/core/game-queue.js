@@ -53,10 +53,6 @@ function applyQueueTick() {
     gameState = null;
   } // (left the game: the next game sends its own)
   populateQueue();
-  const lists = readLists();
-  if (lists && document.getElementById("ttclQueue")) {
-    applyWarmList([...lists.queued.map((p) => String(p.playerId)), ...lists.watching.map(String)]);
-  }
   const body = document.querySelector("#chat .body");
   if (body && body !== chatBody) {
     chatWatch.disconnect();
@@ -92,7 +88,29 @@ function populateQueue() {
     box.id = "ttclQueue";
     box.className = "snippet";
     box.style.cssText = "text-align:left;padding:4px 5px 5px;box-sizing:border-box;font:12px Arial";
+    const section = (k, label) =>
+      '<div data-k="' +
+      k +
+      '" style="margin-top:4px;border-top:1px solid rgba(103,146,166,.35);padding-top:3px">' +
+      '<div style="font:12px TankTrouble,Arial;color:rgb(66,93,106);margin-bottom:1px">' +
+      label +
+      "</div><div></div></div>";
+    box.innerHTML =
+      '<div data-k="head"></div><div data-k="opts"></div>' +
+      '<div data-k="list" style="overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(103,146,166,.6) transparent">' +
+      section("queued", "In queue") +
+      section("watching", "Spectating") +
+      "</div>" +
+      "<style>#ttclQueue span[data-pid]:hover{text-decoration:underline;filter:brightness(1.2)}" +
+      "#ttclQueue tank-icon canvas{height:22px;width:auto;vertical-align:middle;pointer-events:auto;cursor:pointer}</style>"; // (the hover shows which name the click will open)
+    box.__rows = new Map();
     box.onmouseover = applyProfileWarm;
+    box.onmouseenter = () => {
+      const lists = readLists();
+      if (lists) {
+        applyWarmList([...lists.queued.map((p) => String(p.playerId)), ...lists.watching.map(String)]);
+      }
+    }; // (the profile cards are made ready when the pointer comes to the box, never in the background during a round)
     box.onclick = (e) => {
       if (e.target.closest("[data-k=cog]")) {
         cogOpen = !cogOpen;
@@ -120,44 +138,10 @@ function populateQueue() {
   if (box.parentNode !== host || (lab && box.previousSibling !== lab)) {
     host.insertBefore(box, lab ? lab.nextSibling : null);
   } // (straight under Message Color Lab)
-  const mine = new Set(loggedInIds().map(String)),
-    shut = SETTINGS.queueShut === true,
+  const shut = SETTINGS.queueShut === true,
     pictures = !isShown("qplain"),
     { playing, queued, watching } = readLists();
-  const OUT = "color:#fff;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 0 2px #000";
-  const row = (pid, tag) => {
-    const id = String(pid),
-      e = staffOf(id),
-      name = (e && e[1]) || "Player " + id;
-    return (
-      '<div style="display:flex;align-items:center;gap:3px;padding:1px 0">' +
-      (tag
-        ? '<span style="flex:none;min-width:22px;font:bold 10px Arial;color:rgb(66,93,106)">' + tag + "</span>"
-        : "") +
-      (pictures ? '<tank-icon data-pid="' + esc(id) + '" data-player-id="' + esc(id) + '"></tank-icon>' : "") +
-      '<span data-pid="' +
-      esc(id) +
-      '" title="' +
-      esc(name) +
-      ": click to see their tank" +
-      '" style="cursor:pointer;min-width:0;flex:0 1 auto;font:12px TankTrouble,Arial;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' +
-      OUT +
-      '">' +
-      esc(name) +
-      "</span>" +
-      (mine.has(id) ? '<span style="flex:none;font:bold 9px Arial;color:#2f7fd6">YOU</span>' : "") +
-      gmTag(id) +
-      "</div>"
-    );
-  };
-  const section = (label, names) =>
-    '<div style="margin-top:4px;border-top:1px solid rgba(103,146,166,.35);padding-top:3px">' +
-    '<div style="font:12px TankTrouble,Arial;color:rgb(66,93,106);margin-bottom:1px">' +
-    label +
-    "</div>" +
-    names +
-    "</div>";
-  let h =
+  const head =
     '<div data-k="tog" title="Show or hide the players" style="position:relative;cursor:pointer;user-select:none;text-align:center;padding:1px 14px 0">' +
     '<span style="font:14px TankTrouble,Arial;color:rgb(66,93,106)">Queue <span style="display:inline-block;width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:6px solid currentColor;margin-left:2px;vertical-align:1px;transform:rotate(' +
     (shut ? 0 : 90) +
@@ -174,6 +158,11 @@ function populateQueue() {
     " waiting · " +
     watching.length +
     " watching</div></div>";
+  if (box.__head !== head) {
+    box.__head = head;
+    box.querySelector("[data-k=head]").innerHTML = head;
+  }
+  let opts = "";
   if (cogOpen) {
     const option = (key, label, on) =>
       '<div data-opt="' +
@@ -183,42 +172,100 @@ function populateQueue() {
       "<b>" +
       on +
       "</b></div>";
-    h +=
+    opts =
       '<div style="margin-top:4px;border-top:1px solid rgba(103,146,166,.35);padding-top:2px">' +
       option("pictures", "Tank pictures", pictures ? "On" : "Off") +
       option("tags", "Tags in chat", isShown("qtags") ? "On" : "Off") +
       "</div>";
   } // (click a line to change it; the same choices are in Color Lab's Settings)
-  if (!shut) {
-    h +=
-      '<div data-k="list" style="overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(103,146,166,.6) transparent">';
-    if (queued.length) {
-      h += section("In queue", queued.map((p, i) => row(p.playerId, readOrdinal(i + 1))).join(""));
-    }
-    if (watching.length) {
-      h += section("Spectating", watching.map((pid) => row(pid, "")).join(""));
-    }
-    h += "</div>";
-  } // (the list runs down the column, then scrolls inside the box)
-  h += "<style>#ttclQueue span[data-pid]:hover{text-decoration:underline;filter:brightness(1.2)}</style>"; // (shows which name the click will open)
-  if (pictures) {
-    h +=
-      "<style>#ttclQueue tank-icon canvas{height:22px;width:auto;vertical-align:middle;pointer-events:auto;cursor:pointer}</style>";
-  }
-  if (box.__h !== h) {
-    const list = box.querySelector("[data-k=list]"),
-      scrolled = list ? list.scrollTop : 0;
-    box.__h = h;
-    box.innerHTML = h;
-    if (box.querySelector("[data-k=list]")) {
-      box.querySelector("[data-k=list]").scrollTop = scrolled;
-    } // (the list keeps its place when someone joins or leaves)
+  if (box.__opts !== opts) {
+    box.__opts = opts;
+    box.querySelector("[data-k=opts]").innerHTML = opts;
   }
   const list = box.querySelector("[data-k=list]");
-  if (list) {
-    const fit = innerHeight - (list.getBoundingClientRect().top + scrollY) - 12;
-    list.style.maxHeight = Math.max(120, Math.min(fit, (pictures ? 26 : 18) * 14)) + "px";
-  } // (down to the bottom of the window, about a dozen players at most, then it scrolls)
+  list.style.display = shut ? "none" : "";
+  if (shut) {
+    return;
+  }
+  const mine = new Set(loggedInIds().map(String));
+  populateRows(
+    box,
+    "queued",
+    queued.map((p, i) => [String(p.playerId), readOrdinal(i + 1)]),
+    mine,
+    pictures,
+  );
+  populateRows(
+    box,
+    "watching",
+    watching.map((pid) => [String(pid), ""]),
+    mine,
+    pictures,
+  );
+  const listed = new Set([...queued.map((p) => String(p.playerId)), ...watching.map(String)]);
+  for (const [id, row] of box.__rows) {
+    if (!listed.has(id)) {
+      row.remove();
+      box.__rows.delete(id);
+    }
+  } // (someone who left the game)
+  const fit = innerHeight - (list.getBoundingClientRect().top + scrollY) - 12;
+  list.style.maxHeight = Math.max(120, Math.min(fit, (pictures ? 26 : 18) * 14)) + "px"; // (down to the bottom of the window, about a dozen players at most, then it scrolls)
+}
+
+// One list's rows, kept from one update to the next: a row only changes the part that changed and keeps its tank
+// picture, so each picture is drawn once (rebuilding the list redrew every tank in one frame, a stutter mid-round)
+function populateRows(box, k, rows, mine, pictures) {
+  const section = box.querySelector("[data-k=" + k + "]"),
+    holder = section.lastChild;
+  section.style.display = rows.length ? "" : "none";
+  let at = holder.firstChild;
+  for (const [id, tag] of rows) {
+    let row = box.__rows.get(id);
+    if (row && row.__pictures !== pictures) {
+      if (row === at) {
+        at = at.nextSibling;
+      }
+      row.remove();
+      row = null;
+    } // (tank pictures turned on or off)
+    if (!row) {
+      row = document.createElement("div");
+      row.style.cssText = "display:flex;align-items:center;gap:3px;padding:1px 0";
+      row.innerHTML =
+        '<span style="display:none;flex:none;min-width:22px;font:bold 10px Arial;color:rgb(66,93,106)"></span>' +
+        (pictures ? '<tank-icon data-pid="' + esc(id) + '" data-player-id="' + esc(id) + '"></tank-icon>' : "") +
+        '<span data-pid="' +
+        esc(id) +
+        '" style="cursor:pointer;min-width:0;flex:0 1 auto;font:12px TankTrouble,Arial;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' +
+        "color:#fff;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 0 2px #000" +
+        '"></span><span></span>';
+      row.__pictures = pictures;
+      box.__rows.set(id, row);
+    }
+    const tagEl = row.firstChild,
+      nameEl = row.querySelector("span[data-pid]"),
+      e = staffOf(id),
+      name = (e && e[1]) || "Player " + id,
+      after = (mine.has(id) ? '<span style="flex:none;font:bold 9px Arial;color:#2f7fd6">YOU</span>' : "") + gmTag(id);
+    if (tagEl.textContent !== tag) {
+      tagEl.textContent = tag;
+      tagEl.style.display = tag ? "" : "none";
+    }
+    if (nameEl.textContent !== name) {
+      nameEl.textContent = name;
+      nameEl.title = name + ": click to see their tank";
+    }
+    if (row.__after !== after) {
+      row.__after = after;
+      row.lastChild.outerHTML = "<span>" + after + "</span>";
+    }
+    if (row === at) {
+      at = at.nextSibling;
+    } else {
+      holder.insertBefore(row, at);
+    } // (a tank picture moved in the page is not drawn again)
+  }
 }
 
 function applyQueueOption(key) {
@@ -292,7 +339,7 @@ function applyProfileWarm(e) {
   }
 }
 
-// Everyone listed in the queue box is made ready in the background, one at a time between frames, so
+// Everyone listed in the queue box is made ready one at a time between frames once the pointer comes to the box, so
 // even a name clicked straight away opens smoothly
 let warmQueue = [],
   warming = false;
