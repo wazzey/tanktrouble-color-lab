@@ -14,7 +14,7 @@ export const WHATS_NEW = [
   [
     24,
     "👥",
-    "<b>Queue box</b>: now one of the boxes on the right, under Message Color Lab, so it never covers the game or the ads. A compact header with the counts, a ⚙ to turn tank pictures and chat tags on or off, YOU next to your own tanks, and profile cards that open smoothly",
+    "<b>Queue box</b>: now one of the boxes on the right, under Message Color Lab, so it never covers the game or the ads. A compact header with the counts, tank pictures next to the names, a ⚙ to turn the pictures and chat tags on or off, and profile cards that open smoothly",
   ],
   [
     24,
