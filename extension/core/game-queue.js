@@ -1,7 +1,7 @@
 import { GAME_STATE } from "./garage.js";
 import { loggedInIds } from "./game-socket.js";
 import { isShown } from "./maze-tab.js";
-import { gmTag, staffOf } from "./online.js";
+import { gmTag, readOnlinePids, staffOf } from "./online.js";
 import { SETTINGS, saveSettings } from "./storage.js";
 import { esc } from "./trophy-counting.js";
 
@@ -187,12 +187,14 @@ function populateQueue() {
   if (shut) {
     return;
   }
-  const mine = new Set(loggedInIds().map(String));
+  const mine = new Set(loggedInIds().map(String)),
+    onLab = readOnlinePids();
   populateRows(
     box,
     "queued",
     queued.map((p, i) => [String(p.playerId), readOrdinal(i + 1)]),
     mine,
+    onLab,
     pictures,
   );
   populateRows(
@@ -200,6 +202,7 @@ function populateQueue() {
     "watching",
     watching.map((pid) => [String(pid), ""]),
     mine,
+    onLab,
     pictures,
   );
   const listed = new Set([...queued.map((p) => String(p.playerId)), ...watching.map(String)]);
@@ -215,7 +218,7 @@ function populateQueue() {
 
 // One list's rows, kept from one update to the next: a row only changes the part that changed and keeps its tank
 // picture, so each picture is drawn once (rebuilding the list redrew every tank in one frame, a stutter mid-round)
-function populateRows(box, k, rows, mine, pictures) {
+function populateRows(box, k, rows, mine, onLab, pictures) {
   const section = box.querySelector("[data-k=" + k + "]"),
     holder = section.lastChild;
   section.style.display = rows.length ? "" : "none";
@@ -247,7 +250,12 @@ function populateRows(box, k, rows, mine, pictures) {
       nameEl = row.querySelector("span[data-pid]"),
       e = staffOf(id),
       name = (e && e[1]) || "Player " + id,
-      after = (mine.has(id) ? '<span style="flex:none;font:bold 9px Arial;color:#2f7fd6">YOU</span>' : "") + gmTag(id);
+      after =
+        (mine.has(id) ? '<span style="flex:none;font:bold 9px Arial;color:#2f7fd6">YOU</span>' : "") +
+        (onLab.has(id) && !mine.has(id)
+          ? ' <span title="On Color Lab" style="font:bold 8px Arial;vertical-align:2px;margin-left:2px;padding:0 2px;border-radius:3px;color:#fff;text-shadow:none;background:#14a88a">CL</span>'
+          : "") +
+        gmTag(id);
     if (tagEl.textContent !== tag) {
       tagEl.textContent = tag;
       tagEl.style.display = tag ? "" : "none";

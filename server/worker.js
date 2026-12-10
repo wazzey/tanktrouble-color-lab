@@ -391,6 +391,9 @@ async function alert(env, kind, text) {
       env.DB.prepare("DELETE FROM events WHERE at < ?").bind(Date.now() - 30 * DAY),
     ]);
   } catch {}
+  if (kind === "tanktrouble error") {
+    return;
+  } // (kept on your admin page only, never posted to Discord)
   const urgent = URGENT.has(kind),
     who =
       urgent && /^\d{15,22}$/.test(String(env.ALERT_MENTION || "").trim()) ? String(env.ALERT_MENTION).trim() : null; // (your Discord user ID: urgent alerts ping you)
@@ -1203,6 +1206,33 @@ async function readOnlineBoxes(env, shown) {
         info: parse(it.info),
         pics: Object.fromEntries((pics.results || []).filter((p) => p.item === it.key).map((p) => [p.part, p.at])),
       })),
+  }));
+}
+// Pre-release paints and items by key, for drawing only: a copy without beta that sees one on a tank (its own or
+// another player's) asks for it here, so it shows as it is instead of a plain colour. Nothing here puts it in a garage
+async function readOnlineItems(env, keys) {
+  if (!keys.length) {
+    return [];
+  }
+  const marks = keys.map(() => "?").join(","),
+    [items, pics] = await env.DB.batch([
+      env.DB.prepare("SELECT key, slot, name, at, info FROM online_items WHERE key IN (" + marks + ")").bind(...keys),
+      env.DB.prepare("SELECT item, part, at FROM online_pics WHERE item IN (" + marks + ")").bind(...keys),
+    ]);
+  const parse = (v) => {
+    try {
+      return v ? JSON.parse(v) : null;
+    } catch {
+      return null;
+    }
+  };
+  return (items.results || []).map((it) => ({
+    key: it.key,
+    slot: it.slot,
+    name: it.name,
+    at: it.at,
+    info: parse(it.info),
+    pics: Object.fromEntries((pics.results || []).filter((p) => p.item === it.key).map((p) => [p.part, p.at])),
   }));
 }
 async function readBeta(env, kh, keyHashes = []) {
@@ -2682,10 +2712,13 @@ async function noteCrash(env, req, ctx) {
   } catch {
     return json({ error: "bad json" }, 400);
   }
-  const kind = b && (b.kind === "error" || b.kind === "freeze") ? b.kind : null;
+  let kind = b && (b.kind === "error" || b.kind === "freeze") ? b.kind : null;
   if (!kind) {
     return json({ error: "bad kind" }, 400);
   }
+  if (kind === "error" && !/content\.js:/.test(String(b.where || ""))) {
+    kind = "game";
+  } // (no Color Lab line among the last calls before it broke: a TankTrouble error, not Color Lab's)
   await ensureTables(env);
   const ver = String(req.headers.get("X-TTCL-Version") || "?").slice(0, 20),
     msg = String(b.msg || "").slice(0, 200),
@@ -2703,9 +2736,13 @@ async function noteCrash(env, req, ctx) {
       ctx.waitUntil(
         alert(
           env,
-          "crash",
-          (kind === "freeze" ? "🧊 The game froze" : "💥 An error") +
-            " in Color Lab v" +
+          kind === "game" ? "tanktrouble error" : "crash",
+          (kind === "freeze"
+            ? "🧊 The game froze in"
+            : kind === "game"
+              ? "🎮 A TankTrouble error (not Color Lab's) with"
+              : "💥 An error in") +
+            " Color Lab v" +
             ver +
             ": " +
             msg +
@@ -3644,7 +3681,7 @@ async function adminApi(env, ctx, req, url) {
       beta: (await q("SELECT hash FROM beta_copies")).map((r) => r.hash),
       boxStates: await q("SELECT box, state, at FROM box_state ORDER BY at DESC"),
       onlineBoxes: await q(
-        "SELECT b.box, b.name, b.at, b.info, (SELECT COUNT(*) FROM online_items i WHERE i.box = b.box) AS items, (SELECT COUNT(*) FROM online_pics p JOIN online_items i ON i.key = p.item WHERE i.box = b.box) AS pics FROM online_boxes b",
+        "SELECT b.box, b.name, b.at, b.info, (SELECT COUNT(*) FROM online_items i WHERE i.box = b.box) AS items, (SELECT COUNT(*) FROM online_pics p JOIN online_items i ON i.key = p.item WHERE i.box = b.box) AS pics, (SELECT group_concat(i.key || ':' || COALESCE(json_extract(i.info, '$.sig'), ''), ',') FROM online_items i WHERE i.box = b.box) AS sigs FROM online_boxes b",
       ),
       betaPlayers: await q(
         "SELECT b.pid, b.at, n.name, (SELECT COUNT(*) FROM beta_copies c WHERE c.pid = b.pid) AS copies FROM beta_players b LEFT JOIN names n ON n.pid = b.pid ORDER BY b.at DESC",
@@ -3898,6 +3935,7 @@ async function adminApi(env, ctx, req, url) {
     }
     const pid = PID.test(String(b.pid || "")) ? String(b.pid) : null,
       hash = /^[0-9a-f]{64}$/.test(String(b.hash || "")) ? String(b.hash) : null;
+    let said = ""; // (what #logs says, in plain words, for the actions that need more than their name)
     if (b.op === "delete" && pid) {
       await env.DB.prepare("DELETE FROM looks WHERE pid = ?").bind(pid).run();
       if (env.HUB) {
@@ -3939,6 +3977,12 @@ async function adminApi(env, ctx, req, url) {
       } else {
         await env.DB.prepare("DELETE FROM box_state WHERE box = ?").bind(String(b.box)).run();
       }
+      const box = await env.DB.prepare("SELECT name FROM online_boxes WHERE box = ?").bind(String(b.box)).first();
+      said =
+        "📦 The **" +
+        ((box && box.name) || String(b.box)) +
+        "** box is now shown to " +
+        (b.state === "beta" ? "**beta copies only**" : b.state === "live" ? "**everyone**" : "**nobody** (off)");
     } else if (b.op === "beta" && hash) {
       await env.DB.prepare("INSERT OR IGNORE INTO beta_copies (hash, pid, at) VALUES (?, NULL, ?)")
         .bind(hash, now)
@@ -3974,7 +4018,27 @@ async function adminApi(env, ctx, req, url) {
       await env.DB.prepare("INSERT OR IGNORE INTO beta_players (pid, at) VALUES (?, ?)")
         .bind(String(found.playerId), now)
         .run();
+      said =
+        "🧪 **" +
+        String(found.username || found.playerId) +
+        "** (" +
+        String(found.playerId) +
+        ") added to beta. Their copies get beta once they prove their account in Color Lab";
     } else if (b.op === "betadel" && pid) {
+      const [nm, had] = await env.DB.batch([
+        env.DB.prepare("SELECT name FROM names WHERE pid = ?").bind(pid),
+        env.DB.prepare("SELECT COUNT(*) AS n FROM beta_copies WHERE pid = ?").bind(pid),
+      ]);
+      const n = ((had.results || [])[0] || {}).n || 0;
+      said =
+        "🧪 **" +
+        (((nm.results || [])[0] || {}).name || pid) +
+        "** (" +
+        pid +
+        ") removed from beta, and beta taken from " +
+        n +
+        (n === 1 ? " copy" : " copies") +
+        " that had it through them. What they already applied stays";
       await env.DB.batch([
         env.DB.prepare("DELETE FROM beta_players WHERE pid = ?").bind(pid),
         env.DB.prepare("DELETE FROM beta_copies WHERE pid = ?").bind(pid),
@@ -4092,11 +4156,33 @@ async function adminApi(env, ctx, req, url) {
     }
     {
       const who = hash ? await whoOf(env, hash) : "";
+      const copy =
+        "the copy " +
+        (hash || "").slice(0, 10) +
+        " (" +
+        (who ? "**" + who.slice(0, 120) + "**" : "no account known") +
+        ")";
+      if (b.op === "beta") {
+        said = "🧪 Beta given to " + copy;
+      } else if (b.op === "unbeta") {
+        said = "🧪 Beta taken from " + copy;
+        const still = await env.DB.prepare(
+          "SELECT COALESCE(n.name, v.pid) AS who FROM verified v JOIN beta_players p ON p.pid = v.pid LEFT JOIN names n ON n.pid = v.pid WHERE v.keyhash = ? LIMIT 1",
+        )
+          .bind(hash)
+          .first();
+        if (still) {
+          said +=
+            ". ⚠️ " +
+            still.who +
+            " is still a beta player, so this copy gets beta back next time it's online: remove them under Beta players to stop it";
+        } // (taking it from one copy doesn't take it from the player)
+      }
       ctx.waitUntil(
         alert(
           env,
           "admin",
-          b.op + " " + (pid || (hash || "").slice(0, 10)) + (who ? " (" + who.slice(0, 120) + ")" : ""),
+          said || b.op + " " + (pid || (hash || "").slice(0, 10)) + (who ? " (" + who.slice(0, 120) + ")" : ""),
         ),
       );
     }
@@ -5481,6 +5567,20 @@ export default {
       }
       return inbox(env, req, ctx, url.pathname === "/v1/inbox" ? "list" : url.pathname.slice(10));
     }
+    if (url.pathname === "/v1/oinfo" && req.method === "GET") {
+      if (await slowDown(env, req, "read", ctx)) {
+        return json({ error: "slow down" }, 429);
+      }
+      await ensureTables(env);
+      const keys = [
+        ...new Set(
+          String(url.searchParams.get("keys") || "")
+            .split(",")
+            .filter((k) => /^[a-z0-9-]{1,48}$/.test(k)),
+        ),
+      ].slice(0, 24);
+      return json({ items: await readOnlineItems(env, keys) }, 200, { "Cache-Control": "public, max-age=300" });
+    }
     if (url.pathname === "/v1/online" && (req.method === "GET" || req.method === "POST")) {
       // how many Color Lab copies are online, and who of those that chose to be shown
       if (await slowDown(env, req, "read", ctx)) {
@@ -5504,7 +5604,7 @@ export default {
           await touchPresence(env, kh, req);
           const beta = await readBeta(env, kh, await readKeyHashes(b.keys)),
             states = (await env.DB.prepare("SELECT box, state FROM box_state").all()).results || [],
-            shown = states.filter((r) => r.state === "live" || (beta && r.state === "beta")).map((r) => r.box);
+            sent = ((await env.DB.prepare("SELECT box FROM online_boxes").all()).results || []).map((r) => r.box);
           return json(
             Object.assign({}, await publicOnline(env, now), {
               beta,
@@ -5512,11 +5612,11 @@ export default {
                 live: states.filter((r) => r.state === "live").map((r) => r.box),
                 beta: beta ? states.filter((r) => r.state === "beta").map((r) => r.box) : [],
               },
-              onlineBoxes: b.ol === true ? await readOnlineBoxes(env, shown) : undefined,
-              onlineAt: await readOnlineAt(env, shown),
+              onlineBoxes: b.ol === true ? await readOnlineBoxes(env, sent) : undefined,
+              onlineAt: await readOnlineAt(env, sent),
             }),
-          ); // (everyone sees the same list, the owner's copy included, and only this copy's own beta access. Boxes being
-          // tested are only named to beta copies)
+          ); // (everyone sees the same list, the owner's copy included, and only this copy's own beta access. Every copy
+          // gets the items sent online so it can show them on other tanks; only beta copies get their box opened)
         }
       }
       return json(out);
@@ -5637,6 +5737,12 @@ export default {
         info = up.info && typeof up.info === "object" ? JSON.stringify(up.info).slice(0, 2000) : null,
         now = Date.now();
       if (up.kind === "box" && id.test(String(up.box)) && name && png(up.pic)) {
+        // the items still in the box stay as they are (only new or changed ones are sent after it), the rest go.
+        // Without that list, all of them go and are all sent again
+        const keep =
+          Array.isArray(up.keep) && up.keep.length <= 1000 && up.keep.every((k) => id.test(String(k)))
+            ? JSON.stringify(up.keep)
+            : "[]";
         await env.DB.batch([
           env.DB.prepare("INSERT OR REPLACE INTO online_boxes (box, name, pic, at, info) VALUES (?, ?, ?, ?, ?)").bind(
             up.box,
@@ -5645,11 +5751,14 @@ export default {
             now,
             info,
           ),
-          env.DB.prepare("DELETE FROM online_pics WHERE item IN (SELECT key FROM online_items WHERE box = ?)").bind(
+          env.DB.prepare(
+            "DELETE FROM online_pics WHERE item IN (SELECT key FROM online_items WHERE box = ? AND key NOT IN (SELECT value FROM json_each(?)))",
+          ).bind(up.box, keep),
+          env.DB.prepare("DELETE FROM online_items WHERE box = ? AND key NOT IN (SELECT value FROM json_each(?))").bind(
             up.box,
+            keep,
           ),
-          env.DB.prepare("DELETE FROM online_items WHERE box = ?").bind(up.box),
-        ]); // (sent again: its items are sent fresh after it)
+        ]);
         return json({ ok: true });
       }
       // an item (its worn and shelf pictures; a paint has no shelf picture, its spray can is drawn from it) or a
@@ -5688,7 +5797,13 @@ export default {
       if (up.kind === "items" && Array.isArray(up.list) && up.list.length && up.list.length <= 16) {
         const rows = up.list.map(readUploadRow);
         if (rows.every(Boolean)) {
-          await env.DB.batch(rows);
+          await env.DB.batch(
+            up.list.flatMap((part, i) =>
+              part.kind === "item"
+                ? [env.DB.prepare("DELETE FROM online_pics WHERE item = ?").bind(part.item), rows[i]]
+                : [rows[i]],
+            ),
+          ); // (an item sent again loses its old other pictures: any it still has come after it)
           return json({ ok: true });
         }
       }

@@ -123,18 +123,23 @@ function staffCheck() {
     }
   } catch {}
 }
-// the names of players on Color Lab right now who chose to be shown (players who hide themselves are never listed)
+// the accounts of players on Color Lab right now who chose to be shown (players who hide themselves are never listed)
+function readOnlineAccounts() {
+  const accounts = [];
+  for (const c of onlineData && Array.isArray(onlineData.list) ? onlineData.list : []) {
+    if (c.on) {
+      accounts.push(...(Array.isArray(c.logged) ? c.logged : []));
+    }
+  }
+  return accounts;
+}
+export const readOnlinePids = () => new Set(readOnlineAccounts().map((a) => String(a.pid)));
 export function readOnlineNames() {
   const mine = new Set(loggedInIds().map(String)),
     names = new Set();
-  for (const c of onlineData && Array.isArray(onlineData.list) ? onlineData.list : []) {
-    if (!c.on) {
-      continue;
-    }
-    for (const a of Array.isArray(c.logged) ? c.logged : []) {
-      if (a.name && !mine.has(String(a.pid))) {
-        names.add(String(a.name));
-      }
+  for (const a of readOnlineAccounts()) {
+    if (a.name && !mine.has(String(a.pid))) {
+      names.add(String(a.name));
     }
   }
   return [...names].sort((a, b) => a.localeCompare(b));
@@ -347,7 +352,7 @@ export function onlineDraw() {
   }
   if (!shut && !(SETTINGS.showOnline === true && shareMine())) {
     h +=
-      '<div style="font:10px Arial;opacity:.75;margin-top:3px" title="Turn it on in ⚙ Settings > Look sharing">' +
+      '<div style="font:10px Arial;opacity:.75;margin-top:3px" title="Turn it on in ⚙ Settings > ☁ Backup and look sharing">' +
       (SETTINGS.invisible === true ? "👻 You're invisible to other players" : "You're hidden from other players") +
       "</div>";
   }

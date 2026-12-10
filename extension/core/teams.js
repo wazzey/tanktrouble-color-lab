@@ -274,7 +274,7 @@ export function renderTeams() {
   if (known.error || !known.data) {
     note(
       known.error === "prove this tank is yours first"
-        ? "Prove this tank is yours first: ⚙ Settings > Look sharing > Prove my tanks are mine."
+        ? "Prove this tank is yours first: ⚙ Settings > ☁ Backup and look sharing > Prove my tanks are mine."
         : "Couldn't reach Color Lab's server. Try again in a moment.",
     );
     return;

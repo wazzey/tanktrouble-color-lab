@@ -2,10 +2,35 @@
 // New installs get the tutorial (garage or panel, then the other one if they want). People who already had Color Lab
 // only get "What's new" for the things added since the version they last saw. Progress is saved (tt_tutorial), and
 // the backup copy keeps it through a reinstall. The ? buttons in the panel and the garage replay any of it.
-export const TUT_VER = 24,
-  TUT_LABEL = "v1.5.3";
+export const TUT_VER = 25,
+  TUT_LABEL = "v1.5.4";
 export const WHATS_NEW = [
   // [version, emoji, text] - version 1: the first v2.6 notes, version 2: added since
+  [
+    25,
+    "🎉",
+    "<b>Party</b>: now its own button next to 🎲 Random, easy to spot and showing when it's on. Your logged-in tanks get a new random look every round",
+  ],
+  [
+    25,
+    "☄️",
+    "<b>Celestial Cannon</b> (Heaven box): remade as a casing over the whole barrel, from the turret to the muzzle, so it fits like the game's own items",
+  ],
+  [
+    25,
+    "🎯",
+    "<b>Easier to see</b>: bullets, mines, homing missiles, aim lines and lasers get a thin edge only where their colour would be hard to see on the floor. Their colour never changes",
+  ],
+  [
+    25,
+    "⚙",
+    "<b>Settings and the Maze tab</b>: each part opens on its own page with a Back button, and achievements are grouped with how many you've earned",
+  ],
+  [
+    25,
+    "🔧",
+    "<b>Fixes</b>: the garage loads a tank again instead of freezing on Loading, the random item buttons say what they do, and in the queue box, players on Color Lab who show themselves online get a CL tag",
+  ],
   [
     24,
     "🔧",

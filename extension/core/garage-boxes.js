@@ -313,24 +313,30 @@ function folderBoxPic(id) {
     g.textBaseline = "middle";
     g.fillStyle = id === FOLDER_LAB ? "#4f5cff" : "#141418";
     g.fillText(spec[1], bx, by + 2);
-    g.font = "28px TankTrouble, Arial, sans-serif";
-    const w = Math.min(250, g.measureText(spec[0]).width + 34),
-      lx = ox + 140 - w / 2; // the label, like the game's blue buttons
-    g.fillStyle = "rgba(0,0,0,.45)";
-    g.beginPath();
-    g.roundRect(lx, 238, w, 38, 8);
-    g.fill();
-    const lb = g.createLinearGradient(0, 236, 0, 272);
-    lb.addColorStop(0, "#427fff");
-    lb.addColorStop(1, "#0014ab");
-    g.fillStyle = lb;
-    g.beginPath();
-    g.roundRect(lx, 234, w, 38, 8);
-    g.fill();
-    g.fillStyle = "#ffffff";
-    g.fillText(spec[0], ox + 140, 254, 236);
+    readBoxLabel(g, ox, spec[0]);
   }
   GARAGE_PICS[key] = c.toDataURL();
+}
+// a box's name on a label under it, like the game's blue buttons (one frame of a closed | open sheet)
+export function readBoxLabel(g, ox, name) {
+  g.font = "28px TankTrouble, Arial, sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  const w = Math.min(250, g.measureText(name).width + 34),
+    lx = ox + 140 - w / 2;
+  g.fillStyle = "rgba(0,0,0,.45)";
+  g.beginPath();
+  g.roundRect(lx, 238, w, 38, 8);
+  g.fill();
+  const lb = g.createLinearGradient(0, 236, 0, 272);
+  lb.addColorStop(0, "#427fff");
+  lb.addColorStop(1, "#0014ab");
+  g.fillStyle = lb;
+  g.beginPath();
+  g.roundRect(lx, 234, w, 38, 8);
+  g.fill();
+  g.fillStyle = "#ffffff";
+  g.fillText(name, ox + 140, 254, 236);
 }
 const folderBox = (id) => {
   folderBoxPic(id);
@@ -415,7 +421,7 @@ export function syncGarageBack() {
       ev.stopPropagation();
       openBoxFolder(folderTarget(FOLDER_BACK)); // (Pre-release goes back to the folders, not into Custom)
     });
-    all.parentNode.insertBefore(b, all);
+    all.parentNode.insertBefore(b, all.parentNode.firstChild); // (first in the row: its kept space sits at the edge, not between buttons)
   }
   const pid = selPid(),
     f = boxFolder(),
@@ -520,7 +526,7 @@ export async function rewriteGarage(res) {
     if (pid === selPid()) {
       buildGarageIndex(g);
     }
-    return boxFolderOut(res, json, g, true);
+    return await boxFolderOut(res, json, g, true); // (awaited, so a failure here falls back to the game's own garage)
   } catch {
     return res;
   }
@@ -985,21 +991,24 @@ async function addCustomGarageBoxes(g, numType) {
         }
         box.sprayCans.push({ colour: c, boxNumber: id });
       }
-      for (const [slot] of ACC_SLOTS) {
-        for (const item of customItems(cb, slot)) {
-          const key = item.slice(5);
-          if (!isCustomKey(key)) {
-            noteBoneCarrier();
-          }
-          if (!(await garageQuick(key))) {
-            continue;
-          } // saved pictures if there are any, otherwise drawn in the background
-          const value = trophyAccValue(key);
-          if (!value) {
-            continue;
-          }
-          box.accessories.push({ type: slot, value, boxNumber: id });
+      const items = ACC_SLOTS.flatMap(([slot]) => customItems(cb, slot).map((item) => [slot, item]));
+      if (cb.inside) {
+        const order = Object.keys(GX_ACC);
+        items.sort((a, b) => order.indexOf(a[1].slice(5)) - order.indexOf(b[1].slice(5)));
+      } // (a box inside Pre-release keeps its items in the order they were made, so an item's parts sit side by side)
+      for (const [slot, item] of items) {
+        const key = item.slice(5);
+        if (!isCustomKey(key)) {
+          noteBoneCarrier();
         }
+        if (!(await garageQuick(key))) {
+          continue;
+        } // saved pictures if there are any, otherwise drawn in the background
+        const value = trophyAccValue(key);
+        if (!value) {
+          continue;
+        }
+        box.accessories.push({ type: slot, value, boxNumber: id });
       }
       if (box.sprayCans.length || box.accessories.length) {
         g.boxes.push(box);

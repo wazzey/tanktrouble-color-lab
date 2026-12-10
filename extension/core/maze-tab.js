@@ -28,7 +28,7 @@ export const isShown = (k) => !(SETTINGS.hide && SETTINGS.hide[k]);
 export const SET_ITEMS = {
   setPanel: [
     ["rnd", "🎲 Random and its ▾ options", "Random looks and where they come from"],
-    ["party", "🎉 Party mode button", "If party mode is on it keeps going"],
+    ["party", "🎉 Party mode switch", "The pink button next to 🎲 Random. If party mode is on it keeps going"],
     ["hex", "Hex code box", "Typing colours like #ff0000"],
     ["swatches", "Swatches", "Box-by-box paints, items and ★ favourites"],
   ],
@@ -43,7 +43,11 @@ export const SET_ITEMS = {
   ],
   setPage: [
     ["online", "🟢 Color Lab online box", "On the left of the lobby"],
-    ["lab", "💬 Message Color Lab box", "On the right of the lobby. Your messages are still here in Settings"],
+    [
+      "lab",
+      "💬 Message Color Lab box",
+      "On the right of the lobby. Your messages are still in ⚙ Settings > 📨 Messages",
+    ],
     [
       "queue",
       "👥 Queue box",
@@ -236,19 +240,54 @@ export function mapThumb(key) {
   mapThumbs[tk] = c;
   return copy(c);
 }
+// the Maze tab's pages: its list shows these, and each opens on its own with a Back button
+const MAZE_PAGES = [
+  ["tanks", "🛡", "Tanks", "Patterns, glass and Laika in the maze"],
+  ["page", "🎨", "Page theme", "The TankTrouble page in a map's colours"],
+  ["map", "🗺", "Map", "Which map, light or dark, crates and seasons"],
+  ["bullets", "💥", "Bullets", "Everyone's bullets and your own"],
+];
+let mazePage = null; // the open page, or null for the list
+export function openMazePage(key) {
+  mazePage = key;
+  renderMazeTab();
+  $("panel").scrollTop = 0;
+}
 export function renderMazeTab() {
   const host = $("mazeBody");
   if (!host) {
     return;
   }
   host.innerHTML = "";
-  const sec = (title, sub) => {
+  if (!mazePage) {
+    for (const [key, icon, title, about] of MAZE_PAGES) {
+      const row = document.createElement("div");
+      row.className = "navrow";
+      row.innerHTML =
+        '<span class="ni"></span><span class="nt"><span></span><small></small></span><span class="nc">›</span>';
+      row.children[0].textContent = icon;
+      row.children[1].children[0].textContent = title;
+      row.children[1].children[1].textContent = about;
+      row.onclick = () => openMazePage(key);
+      host.appendChild(row);
+    }
+    return;
+  }
+  const head = document.createElement("div");
+  head.className = "sethead";
+  head.innerHTML = '<button class="small grey">‹ Back</button><span></span>';
+  head.children[0].onclick = () => openMazePage(null);
+  const pageTitle = MAZE_PAGES.find((page) => page[0] === mazePage)[2];
+  head.children[1].textContent = pageTitle;
+  host.appendChild(head);
+  const offPage = document.createElement("div"); // (the other pages' parts are still made, just not shown)
+  const sec = (title, sub, page) => {
     const d = document.createElement("div");
     d.className = "mzsec";
     d.innerHTML = '<div class="sublbl"></div><small class="mzsub"></small>';
-    d.children[0].textContent = title;
+    d.children[0].textContent = title === pageTitle ? "" : title; // (the page's own name is already at the top)
     d.children[1].textContent = sub || "";
-    host.appendChild(d);
+    (page === mazePage ? host : offPage).appendChild(d);
     return d;
   };
   const tiles = (parent) => {
@@ -280,7 +319,7 @@ export function renderMazeTab() {
     }
   };
   // tanks
-  const st = sec("Tanks");
+  const st = sec("In the maze", "", "tanks");
   const tg = document.createElement("div");
   tg.className = "setrow";
   tg.innerHTML =
@@ -376,6 +415,7 @@ export function renderMazeTab() {
       sp = sec(
         "Page theme",
         "The page around the game (background, header, side boxes, buttons, lobby pictures, forum, news and shop) in a map's colours",
+        "page",
       );
     sp.id = "mzPage";
     const ps = document.createElement("div");
@@ -533,7 +573,7 @@ export function renderMazeTab() {
   }
   // map
   const mode = SETTINGS.mapMode || "game",
-    sm = sec("Map", "Floors, walls, crates and bullets - only on your screen");
+    sm = sec("Map", "Floors, walls, crates and bullets - only on your screen", "map");
   for (const [sk, sectionTitle, ssub] of [
     [
       "halloween",
@@ -778,8 +818,51 @@ export function renderMazeTab() {
       sm.appendChild(n);
     }
   }
+  // the colour dots, any colour and the Color Lab paints for a bullet choice (Your bullets, and Everyone's bullets > Custom)
+  const populateBulletColours = (section, current, set) => {
+    const cols = tiles(section);
+    cols.classList.add("mzdots");
+    for (const v of BULLET_COLS) {
+      const b = tile(cols, bulletIcon(v, 20), "", current === v, colourName(v), () => set(v));
+      b.classList.add("dot");
+    }
+    const cc = document.createElement("input");
+    cc.type = "color";
+    cc.className = "bulcol";
+    cc.title = "Any colour";
+    cc.value = current && !isPat(current) && current !== "turret" ? "#" + current.slice(2) : "#ffd400";
+    cc.onchange = () => set("0x" + cc.value.slice(1));
+    cols.appendChild(cc);
+    const pr = document.createElement("div");
+    pr.className = "mzpaint";
+    const ps = document.createElement("select");
+    const o0 = document.createElement("option");
+    o0.value = "";
+    o0.textContent = "A Color Lab paint…";
+    ps.appendChild(o0);
+    for (const k of Object.keys(GX_PAINT)
+      .filter((paintKey) => paintKey.startsWith("pt-"))
+      .sort((a, b) => GX_PAINT[a].name.localeCompare(GX_PAINT[b].name))) {
+      const o = document.createElement("option");
+      o.value = "p:" + k;
+      o.textContent = GX_PAINT[k].name;
+      ps.appendChild(o);
+    }
+    ps.value = isPat(current) ? current : "";
+    ps.onchange = () => {
+      if (ps.value) {
+        getCustomArt(patId(ps.value)).then(() => renderMazeTab());
+        set(ps.value);
+      }
+    };
+    if (isPat(current)) {
+      pr.appendChild(bulletIcon(current, 22));
+    }
+    pr.appendChild(ps);
+    section.appendChild(pr);
+  };
   // bullets
-  const sb = sec("Everyone's bullets"),
+  const sb = sec("Everyone's bullets", "", "bullets"),
     bt = tiles(sb),
     bm = bulletMode(),
     mapB =
@@ -809,6 +892,33 @@ export function renderMazeTab() {
     reapply();
     renderMazeTab();
   });
+  tile(
+    bt,
+    bulletIcon(SETTINGS.everyBullet || "0xffd400"),
+    "Custom",
+    bm === "custom",
+    "Everyone's bullets in a colour or paint you pick, on your screen only",
+    () => {
+      SETTINGS.bulletMode = "custom";
+      SETTINGS.everyBullet = SETTINGS.everyBullet || "0xffd400";
+      saveSettings();
+      reapply();
+      renderMazeTab();
+    },
+  );
+  if (bm === "custom") {
+    populateBulletColours(sb, SETTINGS.everyBullet, (v) => {
+      SETTINGS.everyBullet = v;
+      saveSettings();
+      renderMazeTab();
+    });
+    const w = document.createElement("div");
+    w.className = "hint";
+    w.style.cssText = "margin:4px 0 0;font-size:11px;opacity:.9";
+    w.textContent =
+      "Only on your screen. On a map whose floor is close to this colour, Color Lab adds an edge so you can still see them.";
+    sb.appendChild(w);
+  }
   {
     const bp = document.createElement("div");
     bp.className = "setrow";
@@ -838,7 +948,11 @@ export function renderMazeTab() {
     };
     sb.appendChild(tb);
   }
-  const sy = sec("Your bullets", "Shows on every map, over everyone else's. Other Color Lab users see them too"),
+  const sy = sec(
+      "Your bullets",
+      "Shows on every map, over everyone else's. Other Color Lab users see them too",
+      "bullets",
+    ),
     yt = tiles(sy),
     my = SETTINGS.myBullet || null,
     setMy = (v) => {
@@ -858,46 +972,7 @@ export function renderMazeTab() {
     "Your turret paint",
     () => setMy("turret"),
   );
-  const cols = tiles(sy);
-  cols.classList.add("mzdots");
-  for (const v of BULLET_COLS) {
-    const b = tile(cols, bulletIcon(v, 20), "", my === v, colourName(v), () => setMy(v));
-    b.classList.add("dot");
-  }
-  const cc = document.createElement("input");
-  cc.type = "color";
-  cc.className = "bulcol";
-  cc.title = "Any colour";
-  cc.value = my && !isPat(my) && my !== "turret" ? "#" + my.slice(2) : "#ffd400";
-  cc.onchange = () => setMy("0x" + cc.value.slice(1));
-  cols.appendChild(cc);
-  const pr = document.createElement("div");
-  pr.className = "mzpaint";
-  const ps = document.createElement("select");
-  const o0 = document.createElement("option");
-  o0.value = "";
-  o0.textContent = "A Color Lab paint…";
-  ps.appendChild(o0);
-  for (const k of Object.keys(GX_PAINT)
-    .filter((paintKey) => paintKey.startsWith("pt-"))
-    .sort((a, b) => GX_PAINT[a].name.localeCompare(GX_PAINT[b].name))) {
-    const o = document.createElement("option");
-    o.value = "p:" + k;
-    o.textContent = GX_PAINT[k].name;
-    ps.appendChild(o);
-  }
-  ps.value = isPat(my) ? my : "";
-  ps.onchange = () => {
-    if (ps.value) {
-      getCustomArt(patId(ps.value)).then(() => renderMazeTab());
-      setMy(ps.value);
-    }
-  };
-  if (isPat(my)) {
-    pr.appendChild(bulletIcon(my, 22));
-  }
-  pr.appendChild(ps);
-  sy.appendChild(pr);
+  populateBulletColours(sy, my, setMy);
   {
     const wt = bulletWarn(my);
     if (wt) {

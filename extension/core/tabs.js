@@ -119,6 +119,7 @@ export function showTab(t) {
 export let lastTab = "paint";
 // 🏆 every Color Lab achievement: earned ones with their reward, the rest locked but shown with how to get them
 const achArtTried = new Set();
+let achPage = null; // the open group of achievements, or null for the list of groups
 export function renderAch() {
   const host = $("achBody");
   if (!host) {
@@ -136,7 +137,25 @@ export function renderAch() {
     };
   const all = TROPHIES.filter((t) => !(t.ach && t.ach.retired) || earnedBy(t)),
     got = all.filter(earnedBy); // (retired achievements only show for those who earned them)
+  const groups = [
+    ["Laika and weapons", "🐕", all.filter((t) => t.kind !== "hall")],
+    ["Lifetime", "📈", all.filter((t) => t.ach && t.ach.kind === "stat")],
+    ["In the round", "💥", all.filter((t) => t.ach && t.ach.kind === "event")],
+    ["Just for fun", "🎈", all.filter((t) => t.ach && t.ach.kind === "fun")],
+  ];
+  if (achPage) {
+    const head = document.createElement("div");
+    head.className = "sethead";
+    head.innerHTML = '<button class="small grey">‹ Back</button><span></span>';
+    head.children[0].onclick = () => {
+      achPage = null;
+      renderAch();
+    };
+    head.children[1].textContent = achPage;
+    host.appendChild(head);
+  }
   const hd = document.createElement("div");
+  hd.hidden = !!achPage;
   hd.className = "achhd";
   hd.innerHTML = '<b></b><small class="mzsub"></small>';
   hd.children[0].textContent = "Achievements: " + got.length + " of " + all.length;
@@ -146,20 +165,29 @@ export function renderAch() {
   bar.className = "achbar";
   bar.innerHTML = "<i></i>";
   bar.firstChild.style.width = Math.round((got.length / all.length) * 100) + "%";
+  bar.hidden = !!achPage;
   host.appendChild(bar);
-  const groups = [
-    ["Laika and weapons", all.filter((t) => t.kind !== "hall")],
-    ["Lifetime", all.filter((t) => t.ach && t.ach.kind === "stat")],
-    ["In the round", all.filter((t) => t.ach && t.ach.kind === "event")],
-    ["Just for fun", all.filter((t) => t.ach && t.ach.kind === "fun")],
-  ];
   const want = [];
-  for (const [title, list] of groups) {
-    const sec = document.createElement("div");
-    sec.className = "mzsec";
-    sec.innerHTML = '<div class="sublbl"></div>';
-    sec.firstChild.textContent = title + " (" + list.filter(earnedBy).length + "/" + list.length + ")";
-    host.appendChild(sec);
+  for (const [title, icon, list] of groups) {
+    if (!achPage) {
+      const row = document.createElement("div");
+      row.className = "navrow";
+      row.innerHTML =
+        '<span class="ni"></span><span class="nt"><span></span><small></small></span><span class="nc">›</span>';
+      row.children[0].textContent = icon;
+      row.children[1].children[0].textContent = title;
+      row.children[1].children[1].textContent = list.filter(earnedBy).length + " of " + list.length + " earned";
+      row.onclick = () => {
+        achPage = title;
+        renderAch();
+        $("panel").scrollTop = 0;
+      };
+      host.appendChild(row);
+      continue;
+    }
+    if (title !== achPage) {
+      continue;
+    }
     for (const t of list) {
       const who = earnedBy(t),
         r = document.createElement("div");

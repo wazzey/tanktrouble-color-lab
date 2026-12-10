@@ -144,11 +144,11 @@ function gearQuick() {
     };
     row.appendChild(b);
   };
-  mk(SETTINGS.on ? "⏻ On" : "⏻ Off", SETTINGS.on, "Custom colours on / off", () => {
+  mk(SETTINGS.on ? "⏻ Color Lab: on" : "⏻ Color Lab: off", SETTINGS.on, "Custom colours on / off", () => {
     $("power").onclick();
   });
   mk(
-    shareMine() ? "📡 Sharing" : "📡 Not sharing",
+    shareMine() ? "📡 Sharing my look: on" : "📡 Sharing my look: off",
     shareMine(),
     "Share my look with other Color Lab players: on / off",
     () => {
@@ -163,7 +163,7 @@ function gearQuick() {
     },
   );
   mk(
-    SETTINGS.goOffline === true ? "🔌 Offline" : "🟢 Online",
+    SETTINGS.goOffline === true ? "🔌 Online: off" : "🟢 Online: on",
     SETTINGS.goOffline !== true,
     "Go offline: Color Lab stops contacting its server completely (no sharing, no online list, nothing sent) until you switch it back on",
     () => {
@@ -196,8 +196,8 @@ function gearQuick() {
     },
   );
   mk(
-    SETTINGS.invisible === true ? "👻 Invisible" : "👁 Visible",
-    SETTINGS.invisible !== true,
+    SETTINGS.invisible === true ? "👻 Invisible: on" : "👻 Invisible: off",
+    SETTINGS.invisible === true,
     'Invisible: other Color Lab players don\'t see you online at all (not listed, not counted). Visible: you show up if "Show me as online" is on',
     () => {
       SETTINGS.invisible = !(SETTINGS.invisible === true);
@@ -652,10 +652,14 @@ function gearQuick() {
       ["normal", "Normal"],
       ["map", "Map's"],
       ["turret", "Turrets"],
+      ["custom", "Custom"],
     ],
     bulletMode(),
     (v) => {
       SETTINGS.bulletMode = v;
+      if (v === "custom") {
+        SETTINGS.everyBullet = SETTINGS.everyBullet || "0xffd400";
+      }
       saveSettings();
       try {
         renderMazeTab();

@@ -5,7 +5,6 @@ import {
   BULLET_STYLE,
   MAP_THEMES,
   SHIELD_COLOR,
-  altOnFloor,
   bulletArt,
   bulletAsked,
   bulletOnFloor,
@@ -18,8 +17,9 @@ import {
   mapNoise,
   mapSheets,
   mapThemeList,
-  mineRim,
+  readFloorTones,
   rimFor,
+  shapeRim,
   tintNum,
   wallSym,
 } from "../content/maps.js";
@@ -137,21 +137,7 @@ function stdFloorAvg(game, base) {
     c.height = fr.h;
     const cg = c.getContext("2d", { willReadFrequently: true });
     cg.drawImage(src, fr.x, fr.y, fr.w, fr.h, 0, 0, fr.w, fr.h);
-    const d = cg.getImageData(0, 0, fr.w, fr.h).data;
-    let r = 0,
-      g2 = 0,
-      b = 0,
-      n = 0;
-    for (let i = 0; i < d.length; i += 16) {
-      if (d[i + 3] < 200) {
-        continue;
-      }
-      r += d[i];
-      g2 += d[i + 1];
-      b += d[i + 2];
-      n++;
-    }
-    return n ? (STD_FLOOR = [r / n, g2 / n, b / n]) : null;
+    return (STD_FLOOR = readFloorTones(cg.getImageData(0, 0, fr.w, fr.h).data));
   } catch {
     return null;
   }
@@ -251,18 +237,7 @@ function buildMapSheet(game, base, key) {
       c.height = f0.h;
       const cg = c.getContext("2d", { willReadFrequently: true });
       T.floor(cg, 0, f0.w, f0.h, src, orig);
-      const d = cg.getImageData(0, 0, f0.w, f0.h).data;
-      let r = 0,
-        g2 = 0,
-        b = 0,
-        n = 0;
-      for (let i = 0; i < d.length; i += 16) {
-        r += d[i];
-        g2 += d[i + 1];
-        b += d[i + 2];
-        n++;
-      }
-      fav = [r / n, g2 / n, b / n];
+      fav = readFloorTones(cg.getImageData(0, 0, f0.w, f0.h).data) || [200, 200, 200];
     } catch {
       fav = [200, 200, 200];
     }
@@ -649,7 +624,7 @@ export function toggleMapFav(key) {
   SETTINGS.mapFavs = favs.includes(key) ? favs.filter((k) => k !== key) : [...favs, key];
   saveSettings();
 }
-export const bulletMode = () => SETTINGS.bulletMode || (SETTINGS.bulletSkin ? "turret" : "map"); // everyone's bullets: 'normal' (the game's), 'map' (the map theme's) or 'turret'
+export const bulletMode = () => SETTINGS.bulletMode || (SETTINGS.bulletSkin ? "turret" : "map"); // everyone's bullets: 'normal' (the game's), 'map' (the map theme's), 'turret' or 'custom' (SETTINGS.everyBullet)
 function ownerTurret(id) {
   const ov = getOverride(id);
   if (ov && ov.turret) {
@@ -701,6 +676,8 @@ function bulletSkin(sprite, id, frame) {
     v = sb === "turret" ? ownerTurret(owner) : sb;
   } else if (bulletMode() === "turret") {
     v = ownerTurret(owner);
+  } else if (bulletMode() === "custom") {
+    v = SETTINGS.everyBullet || null;
   } else if (bulletMode() === "map" && mapTheme === "graffiti" && SETTINGS.bulletPatterns !== false) {
     v = "spray:" + Math.floor(Math.random() * 8);
   } // Graffiti: every shot sprayed in its own mix of colours
@@ -893,7 +870,7 @@ function patchMissiles(obj) {
     for (const ms of [0, 40, 150, 400]) {
       setTimeout(() => {
         try {
-          missileShow(this);
+          shapeShow(this);
         } catch {}
       }, ms);
     } // (the game tints it once the owner's details arrive)
@@ -905,7 +882,7 @@ function patchMissiles(obj) {
       const r = ou.apply(this, a);
       try {
         if (this.visible) {
-          missileShow(this);
+          shapeShow(this);
         }
       } catch {}
       return r;
@@ -924,7 +901,7 @@ function patchMines(obj) {
     for (const ms of [0, 40, 150, 400]) {
       setTimeout(() => {
         try {
-          mineShow(this);
+          shapeShow(this);
         } catch {}
       }, ms);
     } // (the game tints it once the owner's details arrive)
@@ -936,45 +913,25 @@ function patchMines(obj) {
       const r = ou.apply(this, a);
       try {
         if (this.visible) {
-          mineShow(this);
+          shapeShow(this);
         }
       } catch {}
       return r;
     };
   } // (if the game sets its colour again, it's shifted again)
 }
-function missileShow(m) {
-  // a plain homing missile in its owner's turret colour, shifted like a mine's so a black or white turret's missile can be seen
-  const fl = MAP_FLOOR_NOW,
-    c = readOwnerTint(m);
-  if (c == null || c === m.__ttclTintOut || (c === m.__ttclTintIn && m.tint === m.__ttclTintOut)) {
+function shapeShow(m) {
+  // a plain mine or homing missile in its owner's turret colour, kept as it is, with an edge where it would be hard to see
+  const c = readOwnerTint(m);
+  if (c == null || (c === m.__ttclTintOut && m.tint === c && m.__ttclFloor === MAP_FLOOR_NOW)) {
     return;
   }
-  const nv = fl ? parseInt(altOnFloor("#" + c.toString(16).padStart(6, "0"), fl, true).slice(1), 16) : c;
-  m.tint = nv;
-  m.__ttclTintIn = c;
-  m.__ttclTintOut = nv;
-}
-function mineShow(m) {
-  // a plain mine in its owner's turret colour, made lighter on a dark map (or darker on a light one) so a black or white turret's mine can still be seen
-  const fl = MAP_FLOOR_NOW,
-    c = readOwnerTint(m);
-  if (c == null || c === m.__ttclTintOut || (c === m.__ttclTintIn && m.tint === m.__ttclTintOut)) {
-    return;
-  }
-  m.__ttclTintIn = c;
-  if (!fl) {
-    m.tint = c;
-    m.__ttclTintOut = c;
-    return;
-  }
-  const nh = altOnFloor("#" + c.toString(16).padStart(6, "0"), fl, true),
-    nv = parseInt(nh.slice(1), 16);
-  m.tint = nv;
-  m.__ttclTintOut = nv;
+  m.tint = c;
+  m.__ttclTintOut = c;
+  m.__ttclFloor = MAP_FLOOR_NOW;
   try {
-    mineRim(m, nv === c ? rimFor("0x" + nh.slice(1), fl) : null);
-  } catch {} // (a mine already lightened to show needs no edge as well)
+    shapeRim(m, rimFor("0x" + c.toString(16).padStart(6, "0"), MAP_FLOOR_NOW));
+  } catch {}
 }
 function readOwnerTint(m) {
   // the owner's turret colour as its tank shows it now (a team colour, say, or a pattern paint's main colour), or else

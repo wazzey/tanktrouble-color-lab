@@ -141,7 +141,7 @@ function fbRender() {
     h = $("fbHdr");
   if (h) {
     h.innerHTML =
-      "Feedback &amp; reports 📨" +
+      "Messages to Color Lab" +
       (unread > 0
         ? ' <span style="background:#e33;color:#fff;border-radius:8px;padding:0 6px;font-size:11px">' +
           unread +
@@ -209,7 +209,7 @@ export async function fbRefresh(seen) {
     fbRefresh.told = true;
     const last = fbItems.flatMap((it) => it.replies).sort((a, b) => b.at - a.at)[0];
     if (last && now > (SETTINGS.fbSeen || 0)) {
-      toast("📨 Reply from Color Lab: " + String(last.text).slice(0, 120) + " (⚙ Settings > Feedback)");
+      toast("📨 Reply from Color Lab: " + String(last.text).slice(0, 120) + " (⚙ Settings > 📨 Messages)");
     }
   }
   if (seen) {
@@ -271,6 +271,7 @@ export function populateSendAs(sel) {
 export function fbOpen(aboutId) {
   fbAbout = aboutId || null;
   showTab("settings");
+  $("navMsg").click();
   const l = $("fbAboutLbl");
   if (l) {
     l.hidden = !fbAbout;

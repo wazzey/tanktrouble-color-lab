@@ -133,7 +133,7 @@ export const ART_REV = "art-2026-11-30-v5"; // (shelf pictures front-on like the
 export const BOX_ART_REV = {
   agent: "pic-shelf-1",
   testing: "pic-can-4",
-  heaven: "pic-worn-1",
+  heaven: "pic-worn-2",
   hacker: "pic-worn-1",
   cursed: "pic-worn-1",
   ninja: "pic-items-3",

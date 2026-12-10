@@ -86,7 +86,8 @@ export function partyRoll() {
 }
 export function syncParty() {
   $("party").classList.toggle("on", !!SETTINGS.party);
-  $("party").classList.toggle("grey", !SETTINGS.party);
+  $("party").children[0].classList.toggle("on", !!SETTINGS.party);
+  $("partyOn").hidden = !SETTINGS.party;
 }
 // Dev options switch (DEV build only)
 export function syncDev() {
@@ -124,6 +125,7 @@ export function startRandom() {
       toast("Party mode off");
     }
   };
+  $("partyOff").onclick = () => $("party").click();
   $("rndAll").onclick = () => {
     const cs = randomColours(3);
     PARTS.forEach(([k], i) => setPart(k, cs[i]));

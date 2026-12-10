@@ -932,7 +932,7 @@ const HOPPER_RINGS = "ttcl-art:1f12a89bdc70.webp";
 export const SHELF_PICS = {
   "gx-sensor": "ttcl-art:c16bd30b2e22.webp",
   "hv-wings": "ttcl-art:159d3c6c49f8.webp",
-  "gx-celestial": "ttcl-art:fae8a700e89b.webp",
+  "gx-celestial": "ttcl-art:9c99622752af.webp",
 };
 // pattern paints cut from hand-made pictures (400x240 tiles)
 export const PICTURE_PAINTS = {
@@ -986,7 +986,7 @@ Object.assign(GX_PAINT, {
 });
 export const PICTURE_ITEMS = {
   "hv-wings": "ttcl-art:a69271656de1.webp", // the author's angel wings, angled out from the back of the turret
-  "gx-celestial": "ttcl-art:14a2d6893e0d.webp", // the Celestial Cannon: the author's Cloud-Splitter muzzle, fitted over the barrel
+  "gx-celestial": "ttcl-art:ac8ee0007b22.webp", // the Celestial Cannon: a casing over the whole barrel, from the turret to the muzzle (the author's Cloud-Splitter design)
   "gx-spikes": "ttcl-art:b4d58f58d693.webp", // the Ramming Spikes: a steel plate covering the front of the hull, with spikes (based on the author's design)
   "gx-sensor": "ttcl-art:c22d6e07f4ac.webp", // the Thermal Imager Sensor, standing behind the turret
 };

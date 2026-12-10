@@ -46,7 +46,7 @@ import {
   spectralPixel,
   swAsked,
 } from "../content/custom-boxes.js";
-import { ART_BLOBS, GARAGE_PICS } from "../content/garage-folders.js";
+import { ART_BLOBS, BOX_ART_REV, BOX_GROUPS, CUSTOM_BOX_IDS, GARAGE_PICS } from "../content/garage-folders.js";
 import { loadImg } from "../content/images.js";
 import { PICTURE_ITEMS, PICTURE_PAINTS, SHELF_PICS, drawHopper } from "../content/laika.js";
 import { rewardsOf, trophyByKey } from "../content/laika-trophies.js";
@@ -70,9 +70,10 @@ import {
   picBlobGet,
   picCacheLoad,
   picCacheSave,
+  readBoxLabel,
   wornIcon,
 } from "./garage-boxes.js";
-import { ONLINE_ITEMS, ONLINE_PAINTS, readOnlineArt } from "./online-boxes.js";
+import { ONLINE_ITEMS, ONLINE_PAINTS, PRE_BOXES, readOnlineArt } from "./online-boxes.js";
 import { renderPalette } from "./palette.js";
 import { PLAYER_COLOR_MAP, SETTINGS } from "./storage.js";
 import { MASK_FIT, cropCanvas, sakuraBoxPic, sakuraSprites, shadowArt, themedBoxPic } from "./trophy-art.js";
@@ -101,8 +102,8 @@ EXT_BOXPIC.backer = {
 }; // (the Backer box's picture: the game's green Backer box in gold, so the two aren't mistaken)
 export const boxEnabled = (id) => !(SETTINGS.boxOff && SETTINGS.boxOff[id]); // a Color Lab box switched off in ⚙ Settings: not shown, not loaded
 export const boxAvailable = (b) =>
-  b.trophies ? boxOpen(b.id) || usableTrophies().some((t) => t.box === b.trophies) : boxOpen(b.id);
-export const boxShown = (b) => boxAvailable(b) && boxEnabled(b.id);
+  b.trophies ? boxOpen(b.id) || usableTrophies().some((t) => t.box === b.trophies) : boxOpen(b.inside || b.id);
+export const boxShown = (b) => boxAvailable(b) && boxEnabled(b.inside || b.id); // (a box inside Pre-release goes with it)
 const customBoxByPrefix = (key) => CUSTOM_BOXES.find((b) => b.prefix && key.startsWith(b.prefix));
 // Glass and Transparent versions of any item (the item effect switch), named by the item they're made from:
 // "gls-g-turret43" (a game item) or "trn-c-cs-dice" (a Color Lab item). Each is listed in GX_ACC the first time it's met
@@ -172,10 +173,11 @@ export const boxOfKey = (key) => {
     return b.id;
   }
   if (GX_ACC[key]) {
-    return GX_ACC[key].box || "galaxy";
+    const inside = CUSTOM_BOXES.find((x) => x.id === GX_ACC[key].box && x.inside);
+    return inside ? inside.inside : GX_ACC[key].box || "galaxy";
   }
   const pb = CUSTOM_BOXES.find((x) => (x.paints || []).includes("p:" + key));
-  return pb ? pb.id : null;
+  return pb ? pb.inside || pb.id : null;
 };
 export const customUsable = (key) =>
   String(key).startsWith("pt-aw-")
@@ -220,7 +222,7 @@ export function customTitle(key) {
 // picture came back from the saved copy draws it again rather than showing the worn picture cropped
 export const drawsOwnShelf = (key) =>
   BACKER_VARIANTS[key] !== undefined ||
-  /^(sh|gx|hv|hk|ho|op|cu)-a-|^(sh|gx)-haz(mat|hose)$|^(lr|th|bw|hh|hl)-/.test(key) ||
+  /^(sh|gx|hv|hk|ho|op|cu)-a-|^(sh|gx)-haz(mat|hose)$|^(lr|th|bb|hh|hl)-/.test(key) ||
   customBoxByPrefix(key) !== undefined;
 // A game item's own shelf picture (front-on, as the game's boxes show it) painted the way its worn picture was. It is
 // placed as if it were the worn picture, so a pattern comes out the size and place it has on the tank instead of
@@ -663,7 +665,7 @@ function drawCustomArt(key) {
   }
   const styled =
     /^(sh|gx|hv|hk|ho|op|cu)-a-([a-z]+\d+)$/.exec(key) ||
-    /^(?:lr|th|bw|hh|hl)-(sh|gx|hv|hk|ho|op|cu|ox|og|silver)$/.exec(key);
+    /^(?:lr|th|bb|hh|hl)-(sh|gx|hv|hk|ho|op|cu|ox|og|silver)$/.exec(key);
   if (styled) {
     // a game accessory in Shadow / Cosmic / Heavenly / Hacker / Holo / Cursed / onyx style, or an item with Color Lab's
     // own pictures (STYLED_PICS), whose shelf picture is already front-on
@@ -2198,4 +2200,52 @@ export function startCustomBoxArt() {
       paints: [],
     })),
   ];
+  readPreBoxes();
+}
+// The smaller boxes inside the Pre-release folder (PRE_BOXES), each the Pre-release box with its name on a label.
+// Numbered from 9081 in the order they're listed; a number that changes hands has its picture drawn again
+const preLabels = {};
+export function readPreBoxes() {
+  if (!CUSTOM_BOXES) {
+    return;
+  } // (before the boxes are made: they read it then)
+  CUSTOM_BOXES = CUSTOM_BOXES.filter((b) => !b.inside);
+  const folder = BOX_GROUPS.find((x) => x.id === "testing");
+  folder.boxes = ["testing"];
+  let number = 9081;
+  for (const id of Object.keys(PRE_BOXES)) {
+    const name = PRE_BOXES[id].name;
+    CUSTOM_BOXES.push({
+      id,
+      name,
+      inside: "testing",
+      picFn: () => readPreBoxPic(name),
+      items: id,
+      paints: PRE_BOXES[id].paints,
+    });
+    CUSTOM_BOX_IDS[id] = number;
+    BOX_ART_REV[id] = "pre-" + name;
+    if (preLabels[number] !== id + name) {
+      preLabels[number] = id + name;
+      delete GARAGE_PICS["box" + number];
+    }
+    folder.boxes.push(id);
+    number++;
+  }
+}
+async function readPreBoxPic(name) {
+  const pic = await themedBoxPic("testing"),
+    img = typeof pic === "string" ? await loadImg(pic) : pic;
+  if (!img) {
+    return null;
+  }
+  const c = document.createElement("canvas");
+  c.width = 560;
+  c.height = 280;
+  const g = c.getContext("2d");
+  for (let fr = 0; fr < 2; fr++) {
+    g.drawImage(img, fr * 280, 0, 280, 280, fr * 280 + 6, 4, 268, 224);
+    readBoxLabel(g, fr * 280, name);
+  } // (closed | open, a little shorter to leave room for the label, like the folders)
+  return c.toDataURL();
 }

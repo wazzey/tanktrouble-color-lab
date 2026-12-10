@@ -46,16 +46,34 @@ const readManifest = async () => {
 
 // The DEV build adds extension/prerelease/ (Pre-release items, kept out of GitHub and the public zip) when it's there
 const PRERELEASE = path.join(SOURCE, "prerelease", "prerelease.js");
+const PRERELEASE_LIVE = path.join(SOURCE, "prerelease", "live.js");
 const readPrerelease = {
   name: "prerelease",
   setup(build) {
     build.onLoad({ filter: /[\\/]extension[\\/]content\.js$/ }, async (args) => {
       let contents = await readFile(args.path, "utf8");
       if (isDev && existsSync(PRERELEASE)) {
+        if (existsSync(PRERELEASE_LIVE)) {
+          contents += '\nimport "./prerelease/live.js";\n';
+        }
         contents += '\nimport "./prerelease/prerelease.js";\n';
       }
       return { contents, loader: "js" };
     });
+  },
+};
+// prerelease.js built on its own too (art/pre-live.js), its imports reading the running page's lists (prerelease/live.js)
+const readLiveImports = {
+  name: "live-imports",
+  setup(build) {
+    build.onResolve({ filter: /^\.\.\// }, (args) => ({
+      path: path.relative(SOURCE, path.join(path.dirname(args.importer), args.path)).replaceAll("\\", "/"),
+      namespace: "live",
+    }));
+    build.onLoad({ filter: /.*/, namespace: "live" }, (args) => ({
+      contents: `module.exports = window.__ttclLive[${JSON.stringify(args.path)}];`,
+      loader: "js",
+    }));
   },
 };
 
@@ -75,6 +93,18 @@ const readFiles = async () => {
   const files = {};
   for (const output of result.outputs) {
     files[path.basename(output.path)] = Buffer.from(await output.arrayBuffer());
+  }
+  if (isDev && existsSync(PRERELEASE_LIVE) && existsSync(PRERELEASE)) {
+    const live = await Bun.build({
+      entrypoints: [PRERELEASE],
+      target: "browser",
+      format: "iife",
+      plugins: [readLiveImports],
+    });
+    if (!live.success) {
+      throw new AggregateError(live.logs, "The Pre-release build failed");
+    }
+    files["art/pre-live.js"] = Buffer.from(await live.outputs[0].arrayBuffer());
   }
   files["manifest.json"] = Buffer.from(JSON.stringify(await readManifest(), null, 2) + "\n");
   const iconPrefix = isDev ? "icons/dev" : "icons/icon";

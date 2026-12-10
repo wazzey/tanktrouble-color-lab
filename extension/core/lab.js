@@ -534,6 +534,13 @@ function labSnippet() {
     b.id = "ttclLabSnippet";
     b.className = "snippet";
     b.style.cursor = "pointer";
+    for (const [k, v] of [
+      ["background", "linear-gradient(#427fff,#0014ab)"],
+      ["color", "#fff"],
+      ["border-color", "#0014ab"],
+    ]) {
+      b.style.setProperty(k, v, "important");
+    } // (in Color Lab's own blue, whatever the page theme, so it doesn't look like the game's box above)
     b.onclick = () => labOpen();
     const m = document.getElementById("messagesSnippet");
     host.insertBefore(b, m ? m.nextSibling : null);
@@ -543,13 +550,13 @@ function labSnippet() {
   const h =
     '<div class="content" style="padding:4px 6px 7px">' +
     LAB_ICON +
-    '<div class="header" style="margin-top:2px">Message Color Lab' +
+    '<div class="header" style="margin-top:2px;color:#fff !important">Message Color Lab' +
     (unread > 0
       ? ' <span style="background:#e33;color:#fff;border-radius:8px;padding:0 6px;font:11px Arial">' +
         unread +
         "</span>"
       : "") +
-    "</div>Found a bug or got an idea for Color Lab? Let us know!</div>";
+    "</div>Bugs and ideas for the Color Lab extension (not the game itself)</div>";
   if (b.__h !== h) {
     b.__h = h;
     b.innerHTML = h;

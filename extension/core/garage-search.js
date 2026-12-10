@@ -651,10 +651,10 @@ export function renderGarageSearch() {
     p.style.cssText =
       "position:fixed;left:12px;bottom:12px;z-index:2147482000;width:300px;font:12px Arial,sans-serif;color:#eee;background:rgba(0,0,0,.92);border:3px solid #427fff;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.6);overflow:hidden";
     p.innerHTML =
-      '<div class="h" style="display:flex;align-items:center;gap:6px;padding:5px 8px;background:linear-gradient(#427fff,#0014ab);cursor:pointer;user-select:none"><span style="flex:1;font:17px TankTrouble,Arial,sans-serif">🔍 Find in garage</span><span class="n" style="opacity:.85"></span><button type="button" class="sw" title="Real = only what you have unlocked. Color Lab = everything, including the Color Lab boxes (same as the Real / Color Lab button by Done)"></button><span class="m" title="Minimise / open" style="font:bold 15px Arial;padding:0 4px">–</span></div>' +
+      '<div class="h" style="display:flex;align-items:center;gap:6px;padding:5px 8px;background:linear-gradient(#427fff,#0014ab);cursor:pointer;user-select:none"><span style="flex:1;min-width:0;white-space:nowrap;font:15px TankTrouble,Arial,sans-serif">🔍 Find in garage</span><button type="button" class="sw" title="Real = only what you have unlocked. Color Lab = everything, including the Color Lab boxes (same as the Real / Color Lab button by Done)"></button><span class="m" title="Minimise / open" style="font:bold 15px Arial;padding:0 4px">–</span></div>' +
       '<div class="b" style="padding:7px"><input class="q" placeholder="Search: name, box or colour (halo, red)" style="width:100%;box-sizing:border-box;padding:5px 8px;border-radius:7px;border:2px solid #808080;background:#000;color:#fff;outline:none;font:13px Arial">' +
       '<div class="hx" style="display:flex;align-items:center;gap:4px;margin-top:6px"><span class="hs" title="Pick a colour" style="flex:none;position:relative;overflow:hidden;cursor:pointer;width:22px;height:22px;box-sizing:border-box;border-radius:50%;border:1px solid #888;background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red)"><input type="color" class="hp" value="#808080" style="position:absolute;inset:-8px;width:40px;height:40px;border:0;padding:0;opacity:0;cursor:pointer"></span><input class="hi" placeholder="Hex, e.g. #ff8800" title="Any colour as a hex code: T, B or Tr puts it on the turret, base or treads" style="flex:1;min-width:0;box-sizing:border-box;padding:4px 8px;border-radius:7px;border:2px solid #808080;background:#000;color:#fff;outline:none;font:13px Consolas,monospace"></div>' +
-      '<div class="f" style="display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 4px"></div><select class="bx" title="Only show one box (or a group of boxes)" style="width:100%;margin-bottom:5px;background:#000;color:#fff;border:2px solid #808080;border-radius:6px;font:13px TankTrouble,Arial,sans-serif;height:26px;outline:none"></select><div class="r" style="max-height:270px;overflow:auto"></div></div>';
+      '<div class="f" style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:6px 0 4px"></div><select class="bx" title="Only show one box (or a group of boxes)" style="width:100%;margin-bottom:5px;background:#000;color:#fff;border:2px solid #808080;border-radius:6px;font:13px TankTrouble,Arial,sans-serif;height:26px;outline:none"></select><div class="r" style="max-height:270px;overflow:auto"></div></div>';
     document.body.appendChild(p);
     const f = p.querySelector(".f");
     for (const [v, t, ti] of [
@@ -670,6 +670,7 @@ export function renderGarageSearch() {
       b.textContent = t;
       b.title = ti;
       b.dataset.v = v;
+      b.style.cssText = "min-width:0;padding:0 4px;white-space:nowrap"; // (six even buttons, three to a row)
       b.onclick = (e) => {
         e.preventDefault();
         p.dataset.f = v;
@@ -759,7 +760,7 @@ export function renderGarageSearch() {
     b.style.cssText = "";
     ttChip(b, b.dataset.v === p.dataset.f);
   });
-  p.querySelector(".n").textContent = GARAGE_INDEX.length + " things";
+  p.querySelector(".q").placeholder = "Search " + GARAGE_INDEX.length + " things: name, box or colour"; // (the count, kept off the title bar so it fits)
   const sw = p.querySelector(".sw");
   sw.textContent = garageAllRaw(selPid()) ? "Color Lab" : "Real";
   sw.style.cssText = "";
@@ -1887,7 +1888,7 @@ export function addGarageButton() {
     b.type = "button";
     b.tabIndex = -1;
     b.className = "small ttcl-garage";
-    b.style.cssText = "margin-right:6px;vertical-align:middle;min-width:7.2em;"; // (Real and Color Lab take the same room)
+    b.style.cssText = "margin-right:6px;vertical-align:middle;min-width:9.6em;"; // (both views take the same room)
     b.addEventListener("click", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
@@ -1928,7 +1929,7 @@ export function addGarageButton() {
     mk("ttcl-ghelp", "?", "Help: what these buttons do, and the tutorial (Color Lab)", () => openHelp("garage"));
     mk(
       "ttcl-gdice",
-      "🎲",
+      "🎲 Random",
       "Random look: rolls straight away, with your ⚙ options. Real = from what you own, All = from everything (Color Lab)",
       () => garageRandom(),
     );
@@ -2000,13 +2001,14 @@ export function addGarageButton() {
 }
 export function syncGarageButton(b) {
   const all = garageAllRaw(selPid());
-  b.textContent = all ? "Color Lab" : "Real";
+  b.textContent = all ? "View: Color Lab" : "View: Real";
   b.title = all
     ? "Showing every box (Color Lab). Everything you pick here only changes your tank for you - nothing is sent to TankTrouble. Click for your real garage."
     : "Showing your real garage. Click to show every box, paint and accessory (Color Lab: seen only by you and other Color Lab users).";
   b.style.opacity = SETTINGS.on ? "" : ".5";
   const pw = document.querySelector(".garage form button.ttcl-gpower");
   if (pw) {
+    pw.textContent = SETTINGS.on ? "⏻ On" : "⏻ Off";
     pw.style.background = SETTINGS.on ? "linear-gradient(#3ddc4a,#0d7a1a)" : "linear-gradient(#8a8a8a,#3a3a3a)";
     pw.style.color = "#fff";
     pw.title = SETTINGS.on

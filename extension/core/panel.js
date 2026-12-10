@@ -266,7 +266,7 @@ button:disabled{background:linear-gradient(#ccc,#4d4d4d);color:#f0f0f0;cursor:de
 .tabs{display:flex;gap:2px;min-width:0;flex:1 1 auto;overflow:hidden}.hdr .row{gap:4px;flex-shrink:0}.hdr .row .small{min-width:30px;padding-left:6px;padding-right:6px}
 .tab{background:rgba(0,0,0,.28);box-shadow:none;border-radius:7px 7px 0 0;font-size:14px;line-height:30px;padding:0 5px;color:#cfd8ff}
 .tab:active{transform:none}
-.tab.on{background:rgba(0,0,0,.96);color:#fff}.tab:not(.on) .tlbl{display:none}
+.tab.on{background:rgba(0,0,0,.96);color:#fff}.tab:not(.on) .tlbl{display:none}.tab{flex:0 0 auto;padding:0 3px}.tab.on .tlbl{font-size:12px}.hdr .row .small{min-width:26px;padding-left:4px;padding-right:4px}
 .count{font-family:Arial,sans-serif;font-weight:bold;font-size:10px;background:rgba(255,255,255,.18);border-radius:8px;padding:1px 6px;margin-left:5px;vertical-align:2px}
 .help{padding:10px 14px 12px;background:rgba(66,127,255,.12);border-bottom:1px solid rgba(255,255,255,.1)}
 .help h4{margin:6px 0 5px;font-family:TankTrouble,Arial,sans-serif;font-size:13px;font-weight:normal;color:#9db8ff}
@@ -337,7 +337,7 @@ select{background:#000;color:#fff;border:2px solid #808080;border-radius:6px;fon
 select:focus{border-color:#427fff}
 #rndSrc{flex:1 1 0;width:0}
 .tools{flex-wrap:nowrap}
-#party.on{background:linear-gradient(#ff6ad5,#a3008a)}
+#party{display:flex;align-items:center;gap:5px;background:linear-gradient(#d35fb5,#86206f)}#party .tog{flex:0 0 22px;width:22px;height:12px}#party .tog::after{width:8px;height:8px}#party .tog.on::after{left:12px}#party.on{background:linear-gradient(#ff6ad5,#a3008a);box-shadow:0 0 8px #ff6ad5}
 .sethead{display:flex;align-items:center;gap:10px;font-family:TankTrouble,Arial,sans-serif;font-size:20px}.setlist{display:flex;flex-direction:column;gap:2px;margin-top:4px}
 .boxrow .bname{flex:1}.boxrow.off .bname{color:#8a93a8}.bprev{display:flex;gap:2px}.bdot{width:15px;height:15px;border-radius:50%;background-size:cover;background-position:center;box-shadow:0 0 0 1px rgba(255,255,255,.25)}.boxrow.off .bdot{opacity:.45}.mzsec{margin-bottom:6px}.mzsub{display:block;font-size:11px;color:#8a93a8;margin:-2px 0 5px}.mzseg{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}.mzseg>button{flex:1 1 auto}.mztiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:5px;margin-bottom:5px}.mztile{display:flex;flex-direction:column;align-items:center;gap:3px;background:rgba(0,0,0,.35);box-shadow:none;border:2px solid transparent;border-radius:8px;padding:5px 1px;min-width:0;font-size:11px;line-height:1.1;color:#cfd8ff;opacity:.55}.mztile:hover{opacity:.85}.mztile.on{opacity:1;border-color:#427fff;background:rgba(66,127,255,.18);color:#fff}.mztile canvas{display:block;border-radius:5px}.mztile>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;max-width:100%;overflow:hidden;white-space:normal;overflow-wrap:anywhere}.mzdots .mztile.dot{min-width:0;padding:3px;border-radius:50%}.mzdots{align-items:center}.mzpaint{display:flex;align-items:center;gap:6px}.mzpaint select{flex:1}.achhd{display:flex;align-items:center;gap:6px;margin-bottom:6px}.achhd b{flex:1}.achbar{height:6px;border-radius:3px;background:rgba(0,0,0,.4);overflow:hidden;margin-bottom:8px}.achbar i{display:block;height:100%;background:linear-gradient(90deg,#ffb703,#ffe066)}.achrow{display:flex;gap:8px;align-items:center;padding:3px 4px;border-radius:7px;background:rgba(0,0,0,.25);margin-bottom:4px}.achrow.locked{opacity:.6}.achrow img,.achrow .achq{width:40px;height:40px;flex:none}.achrow .achq{display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(255,255,255,.08);font:bold 20px sans-serif;color:#8a93a8}.achrow .achtx{flex:1;min-width:0;font-size:11px;color:#cfd8ff;line-height:1.25}.achrow .achtx b{display:block;font-size:12px;color:#fff}.achrow button{flex:none;padding:2px 6px;font-size:10px}
 .setpick{cursor:default;flex-wrap:wrap}.setpick select{max-width:140px}.bulcol{width:30px;height:24px;padding:0;border:2px solid #808080;border-radius:6px;background:#000}.mappool{display:flex;flex-wrap:wrap;gap:4px 12px;padding:0 6px 6px 41px;font-size:12px;color:#ccd}.mappool label{display:flex;align-items:center;gap:3px;cursor:pointer}
@@ -367,6 +367,9 @@ select:focus{border-color:#427fff}
 .accslot.custom span{color:#9db8ff}
 .accrnd{margin-top:6px;gap:4px}
 .sublbl{margin-top:10px;font-family:TankTrouble,Arial,sans-serif;font-size:13px;color:#9db8ff}
+.navrow{display:flex;align-items:center;gap:10px;margin:4px 0;padding:9px 8px;border-radius:9px;background:rgba(255,255,255,.07);color:#eee;font-size:14px;cursor:pointer}.navrow:hover{background:rgba(255,255,255,.13)}.navrow .ni{flex:0 0 26px;font-size:19px;text-align:center}.navrow .nt{flex:1;display:flex;flex-direction:column;gap:1px;min-width:0}.navrow small{font-size:11.5px;color:#9aa3b8}.navrow .nc{font-size:22px;color:#8a93a8;transition:transform .15s}.navrow.open .nc{transform:rotate(90deg)}
+.subpage{display:none}#paneSet.insub>*:not(.subpage.open){display:none !important}#paneSet.insub>.subpage.open{display:block}
+.partyon{display:flex;align-items:center;gap:6px;margin-top:6px;padding:5px 8px;border-radius:8px;background:rgba(66,127,255,.18);font-size:12.5px;color:#e6ecff}.partyon span{flex:1}
 .tools2{margin-top:6px;gap:6px}
 .tools2 .minilbl{font-family:TankTrouble,Arial,sans-serif;font-size:12px;color:#ccc;white-space:nowrap}
 .tools2 .seg{flex:1;display:flex;gap:3px}
@@ -434,11 +437,11 @@ select:focus{border-color:#427fff}
     <h4>Painting</h4>
     <dl>
       <dt><kbd>Click</kbd></dt><dd>Select a part to recolour it</dd>
-      <dt><kbd>🎲</kbd></dt><dd>Random colours from the source in the menu</dd>
-      <dt><kbd>🎉</kbd></dt><dd>Party: your logged-in tanks get new colours every round</dd>
+      <dt><kbd>🎲</kbd></dt><dd>Random: a whole new look. <b>▾</b> next to it sets where colours and items come from, with 🎲 Items only</dd>
+      <dt><kbd>🎉</kbd></dt><dd>🎉 Party (next to 🎲 Random): your logged-in tanks get a new look every round. A blue line on this tab shows while it's on</dd>
       <dt><kbd>Empty</kbd></dt><dd>An empty hex box keeps the tank's current colour</dd>
-      <dt><kbd>Swatches</kbd></dt><dd>Pick a box to see its paints and accessories. Real keeps the tank's own accessory, None removes it. Unreleased = the never-sold box</dd>
-      <dt><kbd>🎩</kbd></dt><dd>Light up slots (e.g. Turret + Barrel) so 🎲 Random and party mode roll accessories for them too</dd>
+      <dt><kbd>Swatches</kbd></dt><dd>Pick a box to see its paints; <b>🎩 Accessories</b> opens its items. Real keeps the tank's own accessory, None removes it. Unreleased = the never-sold box</dd>
+      <dt><kbd>🎩</kbd></dt><dd>In ▾, light up slots (e.g. Turret + Barrel) so 🎲 Random and party mode roll accessories for them too</dd>
       <dt><kbd>+ Preset</kbd></dt><dd>Save these colours as another preset for the tank</dd>
       <dt><kbd>Right-click</kbd></dt><dd>Remove a recent swatch</dd>
       <dt><kbd>Garage</kbd></dt><dd>In the game's garage, the small Real / Color Lab button next to Done shows every box. Everything you pick in Color Lab only changes your tank for you; use Real to change your real tank</dd>
@@ -459,6 +462,7 @@ select:focus{border-color:#427fff}
     <div class="row" style="gap:6px;margin-top:10px"><button class="small" id="tutBtn2" title="A short tour of this tab">▶ Tutorial</button><button class="small grey" id="newBtn2" title="Update notes for this version">✨ Update notes</button></div>
   </div>
   <div class="help" id="helpMaze" hidden>
+    <p class="hint">Tap Tanks, Page theme, Map or Bullets to open it. ‹ Back goes back to the list</p>
     <h4>Maps</h4>
     <dl>
       <dt><kbd>Which map</kbd></dt><dd>Game's = the game's own maze · One map = the map you click · 🎲 Random = a different one each round · 🔁 Take turns = each in turn</dd>
@@ -482,18 +486,18 @@ select:focus{border-color:#427fff}
       <dt><kbd>🔒</kbd></dt><dd>Not unlocked yet: the line under each one says what to do, just by playing</dd>
       <dt><kbd>Reward</kbd></dt><dd>Each one unlocks an item, in the garage's Achievements boxes (Color Lab view)</dd>
       <dt><kbd>Pop-ups</kbd></dt><dd>Turn them off in ⚙ Settings > Achievements. Achievements still unlock</dd>
-      <dt><kbd>Backup</kbd></dt><dd>Your progress is backed up with your looks (⚙ Settings > Backup)</dd>
+      <dt><kbd>Groups</kbd></dt><dd>Tap a group to see its achievements. ‹ Back goes back to the list</dd>
+      <dt><kbd>Backup</kbd></dt><dd>Your progress is backed up with your looks (⚙ Settings > ☁ Backup and look sharing)</dd>
     </dl>
     <div class="row" style="gap:6px;margin-top:10px"><button class="small" id="tutBtnA" title="A short tour of this tab">▶ Tutorial</button><button class="small grey" id="newBtnA" title="Update notes for this version">✨ Update notes</button></div>
   </div>
   <div class="help" id="helpSet" hidden>
     <h4>Settings</h4>
     <dl>
-      <dt><kbd>Show</kbd></dt><dd>Show in this panel / in the garage: hide buttons you don't use</dd>
-      <dt><kbd>Boxes</kbd></dt><dd>Switch off Color Lab boxes you don't want in the garage and swatches</dd>
-      <dt><kbd>Sharing</kbd></dt><dd>Look sharing: share your look, show yourself online, see other players' looks</dd>
-      <dt><kbd>Backup</kbd></dt><dd>Your looks and achievements, kept for your account on any computer</dd>
-      <dt><kbd>Feedback</kbd></dt><dd>Send Color Lab a message: a bug, an idea or a report</dd>
+      <dt><kbd>👁</kbd></dt><dd>What Color Lab shows: hide what you don't use in this panel, the garage and on the page (or 🪶 Lite mode)</dd>
+      <dt><kbd>📦</kbd></dt><dd>Choose boxes: switch off Color Lab boxes you don't want in the garage and swatches</dd>
+      <dt><kbd>☁</kbd></dt><dd>Backup and look sharing: back up your looks, share yours, see other players' looks, prove your tanks are yours</dd>
+      <dt><kbd>📨</kbd></dt><dd>Messages: send Color Lab a bug, an idea or a report, and read the replies</dd>
       <dt><kbd>Your data</kbd></dt><dd>⬇ Export / ⬆ Import a backup file, or wipe everything</dd>
     </dl>
     <p class="hint">Every switch has a short line under it saying what it does</p>
@@ -513,16 +517,26 @@ select:focus{border-color:#427fff}
       <button class="small grey" id="copyReal" title="Fill in this tank's real colours and accessories">Real</button>
       <button class="small grey" id="clearAll" title="Clear all colours and accessories">Clear</button>
     </div>
+    <div class="partyon" id="partyOn" hidden>🎉 <span>Party mode is on: new colours every round</span><button class="small grey" id="partyOff">Turn off</button></div>
     <div class="row tools">
       <button class="small" id="rndAll" title="Randomise the whole tank" style="flex:1">🎲 Random</button>
-      <button class="small grey" id="rndOpts" title="Random settings: where colours come from, and which item slots roll too">▾</button>
-      <button class="small grey" id="party" title="Party mode: your logged-in tanks get new random colours every round">🎉</button>
+      <button class="small" id="party" title="Party mode: your logged-in tanks get a new random look every round"><span class="tog"></span>🎉 Party</button>
+      <button class="small grey" id="rndOpts" title="Random settings: where colours and items come from">▾</button>
       <button class="small grey" id="devToggle" hidden title="Dev options (your copy only): preview boxes and test unlocks. Off = works like the public copy">DEV</button>
     </div>
     <div id="rndBox" class="rndbox" hidden>
       <div class="row"><span class="minilbl">Colours from</span><select id="rndSrc" title="Where random colours come from"></select></div>
       <div class="row tools2" id="rndAcc" title="Which accessory slots 🎲 Random and party mode also roll (from the box in the menu above, or from all). None lit = colours only">
         <span class="minilbl">🎩 Items</span>
+      </div>
+      <div class="row accrnd">
+        <span class="minilbl">Items from</span>
+        <span class="seg" title="Where random accessories come from">
+          <button class="small on" id="accFromBox" title="Only from the box you've picked in Swatches">Box</button>
+          <button class="small" id="accFromAny" title="From every accessory in the game">Any</button>
+        </span>
+        <span class="spacer"></span>
+        <button class="small" id="accRndAll" title="Random items for every slot, keeping the colours">🎲 Items only</button>
       </div>
     </div>
     <div class="row more">
@@ -533,20 +547,16 @@ select:focus{border-color:#427fff}
       <div class="swtabs" id="swTabs"></div>
       <div class="pal" id="pal"></div>
     <div id="accPart" hidden>
-      <div class="sublbl">Accessories</div>
+      <div class="navrow" id="accFold"><span class="ni">🎩</span><span class="nt"><span>Accessories</span><small>This box's hats, backs, fronts and barrel items</small></span><span class="nc">›</span></div>
+      <div id="accInner">
       <div class="accslots" id="accSlots"></div>
       <div class="row accrnd">
-        <button class="small" id="accRndSlot" title="Random item for the selected slot">🎲 Slot</button>
-        <button class="small" id="accRndAll" title="Random items for every slot">🎲 All</button>
-        <span class="spacer"></span>
-        <span class="seg" title="Where random accessories come from">
-          <button class="small on" id="accFromBox" title="Only from the box you've picked">Box</button>
-          <button class="small" id="accFromAny" title="From every accessory in the game">Any</button>
-        </span>
+        <button class="small" id="accRndSlot" title="Random item for the selected slot (where from: ▾ next to 🎲 Random)">🎲 Random item</button>
       </div>
       <div class="accgrid" id="accGrid"></div>
       <div class="hint" id="trophyNote" hidden></div>
       <div class="row" id="trophyDev" hidden style="gap:4px;flex-wrap:wrap;margin-top:6px"></div>
+      </div>
     </div>
     </div>
     <div class="row savebar">
@@ -562,25 +572,38 @@ select:focus{border-color:#427fff}
   <div class="pane" id="paneReq" hidden><div id="reqBody"></div></div>
   <div class="pane" id="paneSet" hidden>
     <div class="sethead"><button class="small grey" id="setBack" title="Back">‹ Back</button><span>Settings</span></div>
-    <div class="sublbl">Show in this panel</div>
-    <div class="setlist" id="setPanel"></div>
-    <div class="sublbl">Show in the garage</div>
-    <div class="setlist" id="setGarage"></div>
-    <div class="sublbl">Show on the page</div>
-    <div class="setlist" id="setPage"></div>
-    <div class="sublbl">Color Lab boxes</div>
-    <small class="mzsub">Switch off boxes you don't use: they leave the garage and swatches and are never loaded</small>
-    <div class="setlist" id="setBoxes"></div>
+    <div class="navrow" data-sub="subShows"><span class="ni">👁</span><span class="nt"><span>What Color Lab shows</span><small>In this panel, in the garage and on the page</small></span><span class="nc">›</span></div>
+    <div class="navrow" data-sub="subBoxes"><span class="ni">📦</span><span class="nt"><span>Choose boxes</span><small id="boxesOn"></small></span><span class="nc">›</span></div>
+    <div class="navrow" data-sub="subAccount" id="navAccount"><span class="ni">☁</span><span class="nt"><span>Backup and look sharing</span><small>Your looks on any computer, and other players' looks</small></span><span class="nc">›</span></div>
+    <div class="navrow" data-sub="subMsg" id="navMsg"><span class="ni">📨</span><span class="nt"><span id="fbHdr">Messages to Color Lab</span><small>Report a bug, send an idea, and read the replies</small></span><span class="nc">›</span></div>
+    <div class="subpage" id="subShows">
+      <div class="sethead"><button class="small grey subback">‹ Back</button><span>What shows</span></div>
+      <div class="sublbl">Show in this panel</div>
+      <div class="setlist" id="setPanel"></div>
+      <div class="sublbl">Show in the garage</div>
+      <div class="setlist" id="setGarage"></div>
+      <div class="sublbl">Show on the page</div>
+      <div class="setlist" id="setPage"></div>
+    </div>
+    <div class="subpage" id="subBoxes">
+      <div class="sethead"><button class="small grey subback">‹ Back</button><span>Color Lab boxes</span></div>
+      <small class="mzsub">Switch off boxes you don't use: they leave the garage and swatches and are never loaded</small>
+      <div class="setlist" id="setBoxes"></div>
+    </div>
     <div class="sublbl">Racing box</div>
     <div class="row setbtns"><span style="font-size:13px;color:#ddd">Your race number</span><input type="text" id="raceNo" maxlength="3" placeholder="e.g. 44" style="width:70px"><button class="small" id="raceNoSet">Add</button></div>
     <div class="sublbl">Achievements</div>
     <div class="setlist" id="setAch"></div>
-    <div class="sublbl">Backup</div>
-    <div class="setlist" id="setBackup"></div>
-    <div class="sublbl">Look sharing</div>
-    <small class="mzsub">Color Lab users see each other's looks. Only your tank's player ID and its look are shared, nothing else</small>
-    <div class="setlist" id="setShare"></div>
-    <div class="sublbl" id="fbHdr">Feedback &amp; reports 📨</div>
+    <div class="subpage" id="subAccount">
+      <div class="sethead"><button class="small grey subback">‹ Back</button><span>Backup and sharing</span></div>
+      <div class="sublbl">Backup</div>
+      <div class="setlist" id="setBackup"></div>
+      <div class="sublbl">Look sharing</div>
+      <small class="mzsub">Color Lab users see each other's looks. Only your tank's player ID and its look are shared, nothing else</small>
+      <div class="setlist" id="setShare"></div>
+    </div>
+    <div class="subpage" id="subMsg">
+    <div class="sethead"><button class="small grey subback">‹ Back</button><span>Messages</span></div>
     <div id="fbList" style="margin:4px 0 6px;max-height:300px;overflow-y:auto"></div>
     <div style="font:bold 14px Arial;color:#eee;text-align:center;margin:6px 0 2px">Send a message to Color Lab</div>
     <small class="mzsub" style="text-align:center;display:block">Found a bug, have an idea, or someone misusing Color Lab? List as many things as you like in one message. Lightshot or other image links work too</small>
@@ -588,6 +611,7 @@ select:focus{border-color:#427fff}
       <div class="row setbtns" style="gap:6px;align-items:center;flex-wrap:wrap"><button class="small grey" id="fbPic">📎 Add screenshots (up to 3)</button><input type="file" id="fbFile" accept="image/png,image/jpeg" multiple hidden><span id="fbPrev"></span><select id="fbAs" hidden style="background:#111;color:#eee;border:1px solid #444;border-radius:4px"></select><button class="small" id="fbSend">📨 Send message</button><small id="fbMsg" style="color:#aaa"></small></div>
       <small class="mzsub" id="fbAboutLbl" hidden></small>
       <small class="mzsub">Sent to the Color Lab team with your tank's name. A screenshot may show player names and chat. 15 messages a day. If you reach the limit, reply on the Color Lab forum thread</small></div>
+    </div>
     <div class="sublbl">Tanks in the game</div>
     <div class="row setbtns"><button class="small" id="refresh" title="Redraw your logged-in tanks now and check they're shared (Shift-click: every custom tank in the game)">🔄 Refresh my tanks</button></div>
     <div class="sublbl">Help</div>
@@ -598,6 +622,7 @@ select:focus{border-color:#427fff}
     <div class="row setbtns"><button class="small warning" id="wipe" title="Delete every saved tank and recent colour">Wipe all data</button></div>
     <div class="sublbl">About</div>
     <small class="mzsub" style="display:block;line-height:1.5">TankTrouble Color Lab v${document.documentElement.dataset.ttclVer || ""}, made and run by <b>wazzey</b>. A free, fan-made, cosmetic-only extension: not affiliated with TankTrouble. Updates, the official download and feedback: <a href="https://github.com/wazzey/tanktrouble-color-lab" target="_blank" rel="noopener noreferrer" style="color:#8fc1ff">GitHub</a> · <a href="https://github.com/wazzey/tanktrouble-color-lab/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer" style="color:#8fc1ff">Privacy policy</a></small>
+    <small class="mzsub" style="display:block;line-height:1.5;margin-top:4px">Also by wazzey: <a href="https://github.com/wazzey/tanktrouble-remap" target="_blank" rel="noopener noreferrer" style="color:#8fc1ff">TankTrouble Remap</a>, a separate extension to play with your own custom keys</small>
   </div>
 
   <div class="pane" id="paneSaved" hidden>

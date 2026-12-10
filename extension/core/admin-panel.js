@@ -393,6 +393,7 @@ function getBeta(d) {
       ]),
       "None.",
     ) +
+    getBetaCandidates(d) +
     "<h3>🧪 Beta players (" +
     (d.betaPlayers || []).length +
     ')</h3><p class="dim">Their copies get beta access once they prove their account on one, and keep it. Beta is only given while a copy is online. Removing a player takes it from the copies that got it through them.</p>' +
@@ -411,6 +412,36 @@ function getBeta(d) {
     getBoxStates(d)
   );
 }
+// copies that can get beta: on 1.5.3 or newer (older ones can't receive a box sent online), not given it yet, online first
+function getBetaCandidates(d) {
+  const beta = d.beta || [];
+  const copies = (d.presence || [])
+    .filter((p) => {
+      const [major, minor, patch] = String(p.ver || "")
+        .split(".")
+        .map(Number);
+      return (
+        !p.mine && !beta.includes(p.kh) && (major > 1 || (major === 1 && (minor > 5 || (minor === 5 && patch >= 3))))
+      );
+    })
+    .sort((a, b) => live(b) - live(a) || b.last - a.last);
+  return (
+    "<h3>🧪 Can get beta (" +
+    copies.length +
+    ")</h3><p class=\"dim\">Copies already on Color Lab 1.5.3 or newer that don't have beta yet, online ones first. Older copies can't get the Pre-release box until they update.</p>" +
+    table(
+      ["Copy", "Playing as", "Status", "Last seen", ""],
+      copies.map((p) => [
+        "<code>" + esc(p.kh.slice(0, 10)) + '</code> <span class="dim">v' + esc(p.ver) + "</span>",
+        esc(p.nowAs || p.who || p.seenAs || "-"),
+        getStatus(p),
+        '<span class="dim">' + ago(p.last) + "</span>",
+        btn({ op: "beta", hash: p.kh }, "🧪 Give beta"),
+      ]),
+      "None on 1.5.3 yet.",
+    )
+  );
+}
 function getBoxStates(d) {
   const states = {},
     sent = {};
@@ -420,7 +451,7 @@ function getBoxStates(d) {
   for (const r of d.onlineBoxes || []) {
     sent[r.box] = r;
   }
-  const boxes = CUSTOM_BOXES.filter((b) => !b.trophies && (!releaseBox(b.id) || states[b.id]));
+  const boxes = CUSTOM_BOXES.filter((b) => !b.trophies && !b.inside && (!releaseBox(b.id) || states[b.id]));
   return (
     "<h3>📦 Boxes not out yet (" +
     boxes.length +
@@ -777,12 +808,18 @@ async function readBoxParts(box) {
   const id = box.id,
     pic = await box.picFn();
   const boxPic = typeof pic === "string" ? await readPicPng(pic, 280, 280) : canvasPng(pic);
-  const colours = (box.paints || []).filter((p) => !String(p).startsWith("p:"));
-  const items = Object.keys(GX_ACC).filter((key) => GX_ACC[key].box === id),
-    paints = (box.paints || []).filter((p) => String(p).startsWith("p:")).map((p) => p.slice(2)),
+  // the boxes inside it go as groups: a copy before 1.5.4 shows all of it as the one box
+  const inside = [box, ...CUSTOM_BOXES.filter((b) => b.inside === id)],
+    groupOf = (b) => (b === box ? undefined : b.id.slice(id.length + 1)),
+    isColour = (p) => !String(p).startsWith("p:");
+  const colours = inside.flatMap((b) => (b.paints || []).filter(isColour)),
+    groups = inside.slice(1).map((b) => ({ id: groupOf(b), name: b.name, colours: (b.paints || []).filter(isColour) }));
+  const items = inside.flatMap((b) => Object.keys(GX_ACC).filter((key) => GX_ACC[key].box === b.id)), // (box by box, so a copy before 1.5.4 lists each set together)
+    paints = inside.flatMap((b) => (b.paints || []).filter((p) => !isColour(p)).map((p) => [p.slice(2), groupOf(b)])),
     parts = [];
   for (const key of items) {
     await getCustomArt(key);
+    const group = groupOf(inside.find((b) => b.id === GX_ACC[key].box));
     parts.push({
       kind: "item",
       box: id,
@@ -791,9 +828,10 @@ async function readBoxParts(box) {
       name: GX_ACC[key].name,
       art: canvasPng(CUSTOM_ART[key]),
       icon: canvasPng(CUSTOM_ICONS[key]) || canvasPng(CUSTOM_ART[key]),
+      info: group ? { group } : undefined,
     });
   }
-  for (const key of paints) {
+  for (const [key, group] of paints) {
     await getCustomArt(key);
     parts.push({
       kind: "item",
@@ -802,7 +840,7 @@ async function readBoxParts(box) {
       slot: "paint",
       name: GX_PAINT[key].name,
       art: canvasPng(MAZE_TILE[key]),
-      info: { avg: GX_PAINT[key].avg, can: CAN_FADE[key] },
+      info: { avg: GX_PAINT[key].avg, can: CAN_FADE[key], group },
     });
     if (typeof SIDE_ART[key] === "string") {
       parts.push({ kind: "pic", item: key, part: "side", pic: await readPicPng(SIDE_ART[key], 400, 240) });
@@ -811,10 +849,17 @@ async function readBoxParts(box) {
       parts.push({ kind: "pic", item: key, part: "parts", pic: await readPicPng(SIDE_PARTS[key], 1600, 240) });
     }
   }
-  const bytes = new TextEncoder().encode(JSON.stringify([box.name, boxPic, colours, parts]));
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  const sig = Array.from(hash.slice(0, 8), (x) => x.toString(16).padStart(2, "0")).join("");
-  return { boxPic, colours, items, paints, parts, sig };
+  const sig = await readSig([box.name, boxPic, colours, groups, parts]);
+  for (const part of parts) {
+    if (part.kind === "item") {
+      part.info = { ...part.info, sig: await readSig(parts.filter((p) => p.item === part.item)) };
+    }
+  } // (each item with its other pictures has a fingerprint of its own too, so a send uploads only what's new or changed)
+  return { boxPic, colours, groups, parts, sig };
+}
+async function readSig(value) {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value))));
+  return Array.from(hash.slice(0, 8), (x) => x.toString(16).padStart(2, "0")).join("");
 }
 const boxSigs = {}; // box -> its fingerprint now, worked out once when the Beta tab first shows it
 async function readBoxSig(id) {
@@ -845,25 +890,36 @@ async function sendOnlineBox(id) {
     admMsg = "no answer from the server";
     return false;
   };
-  const { boxPic, colours, items, paints, parts, sig } = await readBoxParts(box);
+  const { boxPic, colours, groups, parts, sig } = await readBoxParts(box);
+  // only the items the server doesn't have as they are now (with their other pictures)
+  const onServer = {},
+    sentRow = ((admData && admData.onlineBoxes) || []).find((r) => r.box === id);
+  for (const pair of String((sentRow && sentRow.sigs) || "").split(",")) {
+    const [key, itemSig] = pair.split(":");
+    onServer[key] = itemSig;
+  }
+  const itemParts = parts.filter((p) => p.kind === "item"),
+    changed = new Set(itemParts.filter((p) => onServer[p.item] !== p.info.sig).map((p) => p.item)),
+    fresh = parts.filter((p) => changed.has(p.item));
   if (
     !(await send({
       kind: "box",
       box: id,
       name: box.name,
       pic: boxPic,
-      info: { colours, sig, count: parts.length },
+      info: { colours, groups, sig, count: parts.length },
+      keep: itemParts.map((p) => p.item),
     }))
   ) {
     return "Not sent: " + admMsg;
   }
   // a few at a time: up to 16 in one upload, and about 3 MB
   let sent = 0;
-  while (sent < parts.length) {
+  while (sent < fresh.length) {
     const list = [];
     let size = 0;
-    while (sent + list.length < parts.length && list.length < 16) {
-      const next = parts[sent + list.length],
+    while (sent + list.length < fresh.length && list.length < 16) {
+      const next = fresh[sent + list.length],
         nextSize = (next.art || next.pic || "").length + (next.icon || "").length;
       if (list.length && size + nextSize > 3000000) {
         break;
@@ -871,10 +927,10 @@ async function sendOnlineBox(id) {
       list.push(next);
       size += nextSize;
     }
-    admMsg = "Sending " + (sent + list.length) + " of " + parts.length + "…";
+    admMsg = "Sending " + (sent + list.length) + " of " + fresh.length + "…";
     populateAdmin();
     if (!(await send({ kind: "items", list }))) {
-      return "Stopped after " + sent + " of " + parts.length + ": " + admMsg;
+      return "Stopped after " + sent + " of " + fresh.length + ": " + admMsg;
     }
     sent += list.length;
   }
@@ -883,9 +939,10 @@ async function sendOnlineBox(id) {
     "⬆ Sent " +
     box.name +
     ": " +
-    items.length +
-    " items and " +
-    paints.length +
-    " paints. Switch it to 🧪 Beta to show it"
+    changed.size +
+    " new or changed, " +
+    (itemParts.length - changed.size) +
+    " already there" +
+    (sentRow ? "" : ". Switch it to 🧪 Beta to show it")
   );
 }

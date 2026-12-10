@@ -44,10 +44,13 @@ export function renderRequestTab() {
 <div class="row" style="gap:6px;align-items:center"><b style="flex:1">Request an item</b><button class="small" id="reqGuideBtn" title="A step by step guide to making and sending your own item">📖 How to make an item</button></div>
 <div id="reqGuide" hidden style="border:1px solid #ffd54a;border-radius:8px;padding:6px 8px;margin:4px 0;background:rgba(255,213,74,.08)"></div>
 <small class="mzsub">Try your own accessory on your tank, then send it to be added to Color Lab for everyone. Your picture only shows on your screen until it's approved.</small>
+<div class="sublbl">1 · Where it goes</div>
 <div class="mzseg" id="reqSlots"></div>
+<div class="sublbl">2 · Your picture</div>
 <div class="row" style="gap:6px;margin:4px 0;flex-wrap:wrap"><button class="small" id="reqPick">📁 Upload picture</button><button class="small grey" id="reqTemplate" title="A plain white tank (640 × 384) to draw your item on in any art app. Hide the tank before saving, and upload the picture at the same size: it lands exactly where you drew it">⬇ Tank</button><button class="small grey" id="reqUndo" hidden title="Put your picture back exactly as you uploaded it, with nothing removed, to place it yourself">↩ Undo auto-cut</button></div>
 <div class="status" id="reqPicMsg" style="margin:0 0 4px">A see-through background works best (a plain one is removed for you)</div>
 <input type="file" id="reqFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+<div class="sublbl">3 · Place it on the tank</div>
 <canvas id="reqEdit" width="640" height="384" style="display:block;width:100%;aspect-ratio:640/384;background:radial-gradient(ellipse at center,rgba(66,127,255,.25),transparent 70%);border:1px solid #333;border-radius:8px;cursor:grab;touch-action:none"></canvas>
 <small class="mzsub" style="margin-top:3px">Drag to move · scroll to resize</small>
 <div class="row" style="gap:6px"><span class="minilbl">Size</span><input type="range" id="reqSize" min="0.05" max="4" step="0.01" style="flex:1;min-width:0"><span class="minilbl">Turn</span><input type="range" id="reqTurn" min="-180" max="180" step="1" style="flex:1;min-width:0"><button class="small grey" id="reqReset" title="Back to where this slot's items sit">↺</button></div>
@@ -55,6 +58,7 @@ export function renderRequestTab() {
   <div style="text-align:center"><canvas id="reqBar" width="80" height="48" style="width:80px;height:48px"></canvas><small class="mzsub">Player bar</small></div>
   <div style="text-align:center"><canvas id="reqProf" width="200" height="120" style="width:200px;height:120px"></canvas><small class="mzsub">Profile</small></div>
 </div>
+<div class="sublbl">4 · Try it, name it and send</div>
 <div class="row" style="gap:6px;margin-bottom:6px"><button class="small" id="reqTry" style="flex:1" title="Wear it on your tank to see it in the garage and in games. Only you see it">🧪 Try it on my tank</button><button class="small grey" id="reqOff" hidden>✕ Take it off</button></div>
 <input type="text" id="reqName" maxlength="28" placeholder="Item name, e.g. Pirate Hat" autocomplete="off" spellcheck="false">
 <label class="mzsub" style="display:flex;gap:6px;align-items:center;margin:6px 0 2px;cursor:pointer"><input type="checkbox" id="reqCredit" checked><span id="reqCreditLbl">Credit me on the item</span></label>
@@ -625,7 +629,7 @@ async function applyRequestSend() {
   } else if (!pid) {
     msg.textContent = "Log in to TankTrouble to send a request";
   } else if (!srvOn()) {
-    msg.textContent = "Requests need look sharing on (⚙ Settings > Sharing)";
+    msg.textContent = "Requests need look sharing on (⚙ Settings > ☁ Backup and look sharing)";
   } else {
     msg.className = "status";
     msg.textContent = "Sending…";
@@ -645,7 +649,7 @@ async function applyRequestSend() {
     const err = r && r.data && r.data.error;
     if (r && r.ok) {
       msg.className = "status ok";
-      msg.textContent = "Sent! You'll get a reply in ⚙ Settings > Messages once it's been looked at";
+      msg.textContent = "Sent! You'll get a reply in ⚙ Settings > 📨 Messages once it's been looked at";
       toast("Item request sent 📨");
     } else if (err === "full") {
       msg.textContent = "You have 3 requests waiting already: wait for a reply, or ask to send more";

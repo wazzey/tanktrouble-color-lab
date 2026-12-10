@@ -1,6 +1,7 @@
 import { GX_ACC, GX_PAINT } from "../content/colours.js";
 import { CAN_FADE, SIDE_ART, SIDE_PARTS } from "../content/custom-boxes.js";
 import { BOX_ART_REV } from "../content/garage-folders.js";
+import { readPreBoxes } from "./custom-box-art.js";
 import { GAME_STATE } from "./garage.js";
 import { shareCall } from "./look-sharing.js";
 import { SETTINGS } from "./storage.js";
@@ -12,7 +13,8 @@ import { SETTINGS } from "./storage.js";
 // never during a round, and kept in the browser, so the box still shows offline. A copy without beta gets an empty
 // list and does nothing. The items and paints then go through the same drawing as Color Lab's own.
 export const ONLINE_ITEMS = {}, // key -> { slot, name, at, info, pics }
-  ONLINE_PAINTS = []; // the paints and plain colours of the Pre-release box sent online
+  ONLINE_PAINTS = [], // the paints and plain colours of the Pre-release box sent online
+  PRE_BOXES = {}; // the smaller boxes inside the Pre-release folder: id -> { name, paints }, from the DEV copy or sent online
 const SAVED = "ttclOnlineBoxes";
 const onlineOn = () => !DEV_BUILD || SETTINGS.devOff; // (the DEV copy has the boxes' source; with dev options off it acts as a public copy)
 
@@ -51,11 +53,21 @@ function applyOnlineList(list) {
     delete SIDE_PARTS[key];
     delete ONLINE_ITEMS[key];
   }
+  for (const id in PRE_BOXES) {
+    if (PRE_BOXES[id].online) {
+      delete PRE_BOXES[id];
+    }
+  }
   ONLINE_PAINTS.length = 0;
   for (const box of list) {
     let sent = box.at;
+    const groups = (box.info && Array.isArray(box.info.groups) && box.info.groups) || [];
+    for (const group of groups) {
+      PRE_BOXES[box.box + "-" + group.id] = { name: group.name, paints: [...(group.colours || [])], online: true };
+    } // (copies before 1.5.4 don't read these: they get every item and colour in the one box)
     for (const item of box.items || []) {
-      const info = item.info || {};
+      const info = item.info || {},
+        home = PRE_BOXES[box.box + "-" + info.group] ? box.box + "-" + info.group : box.box;
       ONLINE_ITEMS[item.key] = item;
       sent = Math.max(sent, item.at, ...Object.values(item.pics || {}));
       if (item.slot === "paint") {
@@ -63,14 +75,17 @@ function applyOnlineList(list) {
         if (Array.isArray(info.can)) {
           CAN_FADE[item.key] = info.can;
         }
-        ONLINE_PAINTS.push("p:" + item.key);
+        (home === box.box ? ONLINE_PAINTS : PRE_BOXES[home].paints).push("p:" + item.key);
       } else {
-        GX_ACC[item.key] = { slot: item.slot, name: item.name, box: box.box };
+        GX_ACC[item.key] = { slot: item.slot, name: item.name, box: home };
       }
     }
-    ONLINE_PAINTS.push(...((box.info && box.info.colours) || []));
+    if (!groups.length) {
+      ONLINE_PAINTS.push(...((box.info && box.info.colours) || []));
+    }
     BOX_ART_REV[box.box] = "online-" + sent; // (the garage's saved pictures of the box are drawn again when it changes)
   }
+  readPreBoxes();
 }
 // an item's pictures (worn and shelf), or a paint's (its picture, side view and picture for each part), as addresses
 export async function readOnlineArt(key) {
@@ -136,7 +151,7 @@ async function readOnlinePic(key, part, at) {
 }
 const readInRound = () =>
   GAME_STATE && GAME_STATE.game && GAME_STATE.game.state && GAME_STATE.game.state.current === "Game";
-// every picture of the boxes sent online, downloaded in the background if it isn't kept yet, and the old ones dropped
+// every picture of the boxes sent online, downloaded in the background if it isn't kept yet (slower during a round), and the old ones dropped
 async function readOnlinePictures() {
   const wanted = [];
   for (const key in ONLINE_ITEMS) {
@@ -167,10 +182,7 @@ async function readOnlinePictures() {
     if (kept.includes("oitem/" + key + (part ? "." + part : "") + ".png?v=" + at)) {
       continue;
     }
-    while (readInRound()) {
-      await new Promise((r) => setTimeout(r, 5000));
-    } // (never during a round)
     await readOnlinePic(key, part, at);
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, readInRound() ? 2000 : 300)); // (during a round only one small picture every 2 seconds, so the game never feels it)
   }
 }

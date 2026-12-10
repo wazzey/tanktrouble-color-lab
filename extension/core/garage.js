@@ -38,6 +38,7 @@ import {
 import { hookMapGroups, mapPickNext } from "./map-themes.js";
 import { startMazePatterns } from "./maze.js";
 import { pageBurst, pageTick } from "./page.js";
+import { toast } from "./panel.js";
 import { renderList } from "./saved-looks.js";
 import { PLAYER_COLOR_MAP, normEntry, saveToStorage, syncActive } from "./storage.js";
 
@@ -526,15 +527,28 @@ function watchGarageMain(st) {
   const create = st.create;
   st.create = function (...a) {
     try {
-      return create.apply(this, a);
-    } catch (error) {
-      if (Date.now() - (st.__ttclRetry || 0) < 5000) {
-        throw error;
+      const made = create.apply(this, a);
+      st.__ttclTries = 0;
+      return made;
+    } catch {
+      const game = this.game;
+      st.__ttclTries = (st.__ttclTries || 0) + 1;
+      if (st.__ttclTries <= 3) {
+        setTimeout(() => {
+          if (game && game.state && !game.pendingDestroy) {
+            game.state.start("Load");
+          }
+        }, 1000);
+        return;
       }
-      st.__ttclRetry = Date.now();
-      this.state.start("Load");
+      st.__ttclTries = 0;
+      toast("The garage couldn't load. Try opening it again", true);
+      const done = document.querySelector(".garage form button");
+      if (done) {
+        done.click();
+      }
     }
-  }; // (a garage reload that crossed one still loading leaves a tank without its garage: loaded again, not frozen)
+  }; // (a tank's garage that didn't arrive, from TankTrouble or a reload that crossed one still loading: loaded again up to 3 times, then the garage closes instead of freezing on Loading)
   garageWheel(st);
   if (typeof st._setTankIconSelection === "function") {
     const ot = st._setTankIconSelection;

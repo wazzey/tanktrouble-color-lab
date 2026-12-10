@@ -319,7 +319,12 @@ export function renderSettings() {
   const sb = $("setBoxes");
   sb.innerHTML = "";
   boxDotLater.length = 0;
-  for (const b of CUSTOM_BOXES.filter(boxAvailable)) {
+  const boxes = CUSTOM_BOXES.filter((x) => boxAvailable(x) && !x.inside);
+  const readBoxesOn = () => {
+    $("boxesOn").textContent = boxes.filter((x) => boxEnabled(x.id)).length + " of " + boxes.length + " boxes on";
+  };
+  readBoxesOn();
+  for (const b of boxes) {
     const on = boxEnabled(b.id),
       r = document.createElement("div");
     r.className = "setrow boxrow" + (on ? "" : " off");
@@ -353,6 +358,7 @@ export function renderSettings() {
       r.classList.toggle("off", wasOn);
       r.children[0].classList.toggle("on", !wasOn);
       r.title = (wasOn ? "Off" : "On") + " - click to switch " + (wasOn ? "on" : "off");
+      readBoxesOn();
       try {
         renderSources();
         renderPalette();
@@ -422,12 +428,8 @@ export function applyShown() {
   };
   vis($("rndAll"), isShown("rnd"));
   vis($("rndOpts"), isShown("rnd"));
-  if (!isShown("rnd")) {
-    $("rndBox").hidden = true;
-  } else {
-    $("rndBox").hidden = !SETTINGS.rndOpen;
-  }
   vis($("party"), isShown("party"));
+  syncRndBox();
   const tools = $("rndAll").parentNode;
   vis(
     tools,
@@ -496,11 +498,21 @@ export function uiConfirm(title, text, okText, danger) {
   });
 }
 const syncRndBox = () => {
-  $("rndBox").hidden = !SETTINGS.rndOpen || !isShown("rnd");
+  $("rndBox").hidden = !isShown("rnd") || !SETTINGS.rndOpen;
   $("rndOpts").classList.toggle("on", !!SETTINGS.rndOpen);
   $("rndOpts").classList.toggle("grey", !SETTINGS.rndOpen);
 };
 
+// Settings opens one of its own pages (what shows, the boxes, backup and sharing, messages) in its place, with a Back
+// button, or goes back to its list
+export function applySetPage(id) {
+  const pane = $("paneSet");
+  pane.classList.toggle("insub", !!id);
+  for (const page of pane.querySelectorAll(".subpage")) {
+    page.classList.toggle("open", page.id === id);
+  }
+  panel.scrollTop = 0;
+}
 export function keepOnScreen() {
   // Keep the whole panel on screen (it's 326px wide incl. border), not just a corner of it
   const w = (panel.offsetWidth || 326) + 8;
@@ -544,7 +556,16 @@ export function startSettings() {
     } catch {}
     toast("Race Number " + SETTINGS.raceNo + " added to the Racing box");
   };
-  $("setBtn").onclick = () => showTab(curTab === "settings" ? lastTab : "settings");
+  $("setBtn").onclick = () => {
+    applySetPage(null);
+    showTab(curTab === "settings" ? lastTab : "settings");
+  };
+  for (const row of $("paneSet").querySelectorAll(".navrow[data-sub]")) {
+    row.onclick = () => applySetPage(row.dataset.sub);
+  }
+  for (const back of $("paneSet").querySelectorAll(".subback")) {
+    back.onclick = () => applySetPage(null);
+  }
   $("setBack").onclick = () => showTab(lastTab);
   $("tutBtn3").onclick = () => tutChoose(false);
   $("newBtn3").onclick = () => whatsNew(0);

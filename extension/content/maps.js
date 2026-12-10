@@ -308,114 +308,111 @@ export function bulletOnFloor(hex, floor, thin) {
       : c.map((v) => Math.round(v + (255 - v) * Math.max(0, Math.min(1, (target - bl) / Math.max(0.01, 1 - bl)))));
   return "#" + out.map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, "0")).join("");
 }
-// A colour too close to the floor for a thin line becomes a clearly different one: its hue turned about 50 degrees and
-// made light on a dark floor / deep on a light one (a black or white turret, with no hue to turn, gets gold on a dark floor or deep blue on a light one).
-// With sameHue (missiles and mines) it keeps its own colour instead, only lighter or darker until it stands out
-export function altOnFloor(hex, floor, sameHue) {
-  if (typeof hex !== "string" || !/^#[0-9a-f]{6}$/i.test(hex) || !floor) {
-    return hex;
-  }
-  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)),
-    lum = (v) => (0.3 * v[0] + 0.59 * v[1] + 0.11 * v[2]) / 255,
-    fl = lum(floor),
-    bl = lum(c);
-  if (Math.abs(bl - fl) >= 0.45 && Math.hypot(c[0] - floor[0], c[1] - floor[1], c[2] - floor[2]) > 170) {
-    return hex;
-  }
-  const r = c[0] / 255,
-    g = c[1] / 255,
-    b = c[2] / 255,
-    mx = Math.max(r, g, b),
-    mn = Math.min(r, g, b),
-    d = mx - mn,
-    sat = mx ? d / mx : 0;
-  let h = 0;
-  if (d > 0.001) {
-    h = mx === r ? ((g - b) / d + (g < b ? 6 : 0)) * 60 : mx === g ? ((b - r) / d + 2) * 60 : ((r - g) / d + 4) * 60;
-  }
-  if (sameHue) {
-    return readShadeOnFloor(h, mx, mn, floor, lum);
-  }
-  const mid = fl > 0.3 && fl < 0.7; // (a mid-tone floor: the new colour goes further from it)
-  if (sat < 0.15 || d < 0.12) {
-    return fl > 0.5 ? (mid ? "#0f2a66" : "#1b4fa8") : mid ? "#fff07a" : "#ffd45a";
-  } // (no real hue: near-black, near-white or grey)
-  const S = 0.9,
-    L = fl > 0.5 ? (mid ? 0.16 : 0.24) : mid ? 0.82 : 0.72,
-    mk = (H) => {
-      const k = (n) => (n + H / 30) % 12,
-        a = S * Math.min(L, 1 - L),
-        f = (n) => L - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
-      return [f(0), f(8), f(4)].map((v) => Math.round(v * 255));
-    };
-  let best = null,
-    bd = -1;
-  for (const dh of [50, -50, 180]) {
-    const c2 = mk((h + dh + 360) % 360),
-      dd = Math.hypot(c2[0] - floor[0], c2[1] - floor[1], c2[2] - floor[2]);
-    if (dd > bd + 25) {
-      bd = dd;
-      best = c2;
-    }
-  } // (the turn that ends furthest from the floor; a slight lead keeps the nearest hue)
-  return "#" + best.map((v) => v.toString(16).padStart(2, "0")).join("");
-}
-function readShadeOnFloor(hue, mx, mn, floor, lum) {
-  // the same hue, 10% lighter on a dark floor (darker on a light one) and then 5% more at a time, only until it shows,
-  // a little softer so it stays a shade of its own colour. A near-black or near-white one keeps its faint tint as it is
-  // (just a touch stronger) rather than having it blown up into a bright colour. A colour that already shows stays
-  // as it is
-  const fl = lum(floor),
-    startL = (mx + mn) / 2,
-    sat = mx - mn > 0.001 ? Math.min(1, (mx - mn) / (1 - Math.abs(2 * startL - 1))) : 0,
-    paint = (L, soft) => {
-      const k = (n) => (n + hue / 30) % 12,
-        a = soft === null ? Math.min(mx - mn, L, 1 - L) : sat * soft * Math.min(L, 1 - L),
-        f = (n) => L - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
-      return [f(0), f(8), f(4)].map((v) => Math.round(v * 255));
-    },
-    shows = (c) =>
-      Math.abs(lum(c) - fl) >= 0.25 || Math.hypot(c[0] - floor[0], c[1] - floor[1], c[2] - floor[2]) >= 150,
-    hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
-  const own = paint(startL, 1);
-  if (shows(own)) {
-    return hex(own);
-  }
-  let first = fl < 0.5 ? 1 : -1;
-  if (fl > 0.35 && fl < 0.65) {
-    first = lum(own) >= fl ? 1 : -1;
-  } // (a mid-tone floor: away from it, the way the colour already leans)
-  const soft = mx - mn < 0.12 ? null : 0.55;
-  let last = own;
-  for (const dir of [first, -first]) {
-    for (let step = 0.1; step <= 0.61; step += 0.05) {
-      last = paint(Math.min(0.97, Math.max(0.03, startL + dir * step)), soft);
-      if (shows(last)) {
-        if (soft === null && step > 0.1) {
-          return hex(paint(Math.min(0.97, Math.max(0.03, startL + dir * (step - 0.05))), soft));
-        } // (a near-black or near-white one stops a step short, a shade nearer its own colour)
-        return hex(last);
-      }
-    }
-  }
-  return hex(last);
-}
-// An edge in the opposite brightness to the floor, drawn just inside a bullet's or mine's own shape (so its size never changes), stronger
-// when its colour is close to the floor's: any colour a player picks stays visible on every map
+// An edge drawn just inside a bullet's, mine's or homing missile's own shape (so its size never changes), or round an aim
+// line or laser, only where its colour would be hard to see on this floor: under 3:1 lightness contrast and under 30
+// colour difference against the floor's dark, average and light tones alike (the floor from readFloorTones). The colour
+// itself is never changed. White or near-black, whichever stands out more from the floor
+const rimSeen = new WeakMap(); // floor -> colour -> its edge (aim lines ask every frame)
 export function rimFor(hex, floor) {
   try {
     if (!floor) {
       return null;
     }
-    const n = parseInt(String(flatHex(hex) || "0x888888").slice(2), 16),
-      lum = (0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255)) / 255,
-      fl = (0.3 * floor[0] + 0.59 * floor[1] + 0.11 * floor[2]) / 255;
-    const dist = Math.hypot((n >> 16) - floor[0], ((n >> 8) & 255) - floor[1], (n & 255) - floor[2]),
-      close = Math.abs(lum - fl) < 0.35 || dist < 130 || (fl > 0.3 && fl < 0.7);
-    /* (a mid-tone floor: always the strong edge) */ return [fl > 0.5 ? "#0b0d12" : "#ffffff", close ? 0.95 : 0.5];
+    const n = parseInt(String(flatHex(hex) || "0x888888").slice(2), 16);
+    if (!rimSeen.has(floor)) {
+      rimSeen.set(floor, new Map());
+    }
+    const seen = rimSeen.get(floor);
+    if (seen.has(n)) {
+      return seen.get(n);
+    }
+    const c = [n >> 16, (n >> 8) & 255, n & 255],
+      tones = floor.tones || [floor],
+      fl = readLuminance(floor),
+      ratio = (x, y) => (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    const shows =
+      tones.every((t) => ratio(readLuminance(c), readLuminance(t)) >= 3) ||
+      tones.every((t) => readColourDifference(c, t) >= 30);
+    const rim = shows ? null : [ratio(1, fl) >= ratio(readLuminance([11, 13, 18]), fl) ? "#ffffff" : "#0b0d12", 0.95];
+    seen.set(n, rim);
+    return rim;
   } catch {
     return null;
   }
+}
+// A floor's average colour from its picture's pixels, with its dark and light tones (its darkest and lightest tenth) as
+// .tones, since floors are textured and a shot can cross any part of one
+export function readFloorTones(data) {
+  const px = [];
+  for (let i = 0; i < data.length; i += 16) {
+    if (data[i + 3] >= 200) {
+      px.push([data[i], data[i + 1], data[i + 2]]);
+    }
+  }
+  if (!px.length) {
+    return null;
+  }
+  const avg = [0, 1, 2].map((k) => px.reduce((sum, p) => sum + p[k], 0) / px.length);
+  px.sort((x, y) => readLuminance(x) - readLuminance(y));
+  avg.tones = [px[Math.floor(px.length * 0.1)], avg, px[Math.floor(px.length * 0.9)]];
+  return avg;
+}
+// how light a colour looks (WCAG relative luminance, 0 to 1)
+function readLuminance(c) {
+  const lin = (v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : Math.pow((v / 255 + 0.055) / 1.055, 2.4));
+  return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+}
+// how different two colours look (CIEDE2000: about 2 is just noticeable, 30 is clearly different colours)
+function readColourDifference(c1, c2) {
+  const lab = (c) => {
+    const lin = (v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : Math.pow((v / 255 + 0.055) / 1.055, 2.4)),
+      [r, g, b] = c.map(lin),
+      f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116),
+      fx = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047),
+      fy = f(0.2126 * r + 0.7152 * g + 0.0722 * b),
+      fz = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+    return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+  };
+  const rad = Math.PI / 180,
+    [l1, a1, b1] = lab(c1),
+    [l2, a2, b2] = lab(c2),
+    cAvg = (Math.hypot(a1, b1) + Math.hypot(a2, b2)) / 2,
+    gFix = 0.5 * (1 - Math.sqrt(cAvg ** 7 / (cAvg ** 7 + 25 ** 7))),
+    a1p = (1 + gFix) * a1,
+    a2p = (1 + gFix) * a2,
+    c1p = Math.hypot(a1p, b1),
+    c2p = Math.hypot(a2p, b2),
+    h1 = (Math.atan2(b1, a1p) / rad + 360) % 360,
+    h2 = (Math.atan2(b2, a2p) / rad + 360) % 360;
+  let dh = h2 - h1;
+  if (c1p * c2p === 0) {
+    dh = 0;
+  } else if (dh > 180) {
+    dh -= 360;
+  } else if (dh < -180) {
+    dh += 360;
+  }
+  let hAvg = Math.abs(h1 - h2) > 180 ? (h1 + h2 + 360) / 2 : (h1 + h2) / 2;
+  if (c1p * c2p === 0) {
+    hAvg = h1 + h2;
+  }
+  const lAvg = (l1 + l2) / 2,
+    cpAvg = (c1p + c2p) / 2,
+    dL = l2 - l1,
+    dC = c2p - c1p,
+    dH = 2 * Math.sqrt(c1p * c2p) * Math.sin((dh / 2) * rad),
+    t =
+      1 -
+      0.17 * Math.cos((hAvg - 30) * rad) +
+      0.24 * Math.cos(2 * hAvg * rad) +
+      0.32 * Math.cos((3 * hAvg + 6) * rad) -
+      0.2 * Math.cos((4 * hAvg - 63) * rad),
+    sl = 1 + (0.015 * (lAvg - 50) ** 2) / Math.sqrt(20 + (lAvg - 50) ** 2),
+    sc = 1 + 0.045 * cpAvg,
+    sh = 1 + 0.015 * cpAvg * t,
+    rt =
+      -2 * Math.sqrt(cpAvg ** 7 / (cpAvg ** 7 + 25 ** 7)) * Math.sin(60 * Math.exp(-(((hAvg - 275) / 25) ** 2)) * rad);
+  return Math.sqrt((dL / sl) ** 2 + (dC / sc) ** 2 + (dH / sh) ** 2 + rt * (dC / sc) * (dH / sh));
 }
 export function addRim(g, w, h, drawMask, color, alpha) {
   const r = document.createElement("canvas");
@@ -427,7 +424,7 @@ export function addRim(g, w, h, drawMask, color, alpha) {
   rg.globalCompositeOperation = "destination-in";
   drawMask(rg, 0, 0, w, h);
   rg.globalCompositeOperation = "destination-out";
-  drawMask(rg, w * 0.17, h * 0.17, w * 0.66, h * 0.66);
+  drawMask(rg, w * 0.07, h * 0.07, w * 0.86, h * 0.86); // (a thin edge, 7% of the shape's width each side)
   g.save();
   g.globalAlpha = alpha;
   g.drawImage(r, 0, 0);
@@ -609,10 +606,10 @@ export function tintNum(t) {
   }
   return null;
 }
-// A mine whose colour is still close to the floor (a black mine on a dark map, a white one on a light map) gets an edge drawn on top of it
-// by a second picture of the mine's own shape, so it's seen whatever its owner's turret colour
-const mineRimTex = {};
-export function mineRim(m, rim) {
+// A mine or homing missile whose colour would be hard to see on the floor gets an edge drawn on top of it by a second
+// picture of its own shape (from the game's sheet, by its frame), so it's seen whatever its owner's turret colour
+const shapeRimTex = {};
+export function shapeRim(m, rim) {
   if (!rim || rim[1] < 0.9) {
     if (m.__ttclRim) {
       m.__ttclRim.visible = false;
@@ -620,12 +617,13 @@ export function mineRim(m, rim) {
     return;
   }
   const game = m.game,
-    fr = game && mapFrame(game, "mine");
+    frame = m.frameName || "mine",
+    fr = game && mapFrame(game, frame);
   if (!fr) {
     return;
   }
-  const key = rim[0] + rim[1];
-  let tex = mineRimTex[key];
+  const key = frame + rim[0] + rim[1];
+  let tex = shapeRimTex[key];
   if (!tex) {
     let base;
     try {
@@ -644,8 +642,8 @@ export function mineRim(m, rim) {
     g.globalCompositeOperation = "destination-in";
     g.drawImage(img, fr.x, fr.y, fr.w, fr.h, 0, 0, fr.w, fr.h);
     g.globalCompositeOperation = "destination-out";
-    g.drawImage(img, fr.x, fr.y, fr.w, fr.h, fr.w * 0.17, fr.h * 0.17, fr.w * 0.66, fr.h * 0.66);
-    tex = mineRimTex[key] = PIXI.Texture.fromCanvas(c);
+    g.drawImage(img, fr.x, fr.y, fr.w, fr.h, fr.w * 0.07, fr.h * 0.07, fr.w * 0.86, fr.h * 0.86); // (a thin edge, like bullets')
+    tex = shapeRimTex[key] = PIXI.Texture.fromCanvas(c);
   }
   glFresh(game, tex.baseTexture);
   let sp = m.__ttclRim;

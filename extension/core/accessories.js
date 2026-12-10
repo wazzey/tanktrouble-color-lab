@@ -181,6 +181,8 @@ export function renderAccs() {
         ? key.slice(4)
         : null;
   $("accPart").hidden = !accBox;
+  $("accInner").hidden = !SETTINGS.accOpen;
+  $("accFold").classList.toggle("open", !!SETTINGS.accOpen);
   if (!accBox) {
     return;
   }
@@ -385,6 +387,11 @@ export async function collectBoxes(playerId) {
 }
 
 export function startAccessories() {
+  $("accFold").onclick = () => {
+    SETTINGS.accOpen = !SETTINGS.accOpen;
+    saveSettings();
+    renderAccs();
+  };
   $("accRndSlot").onclick = () => rollAcc([accSlot]);
   $("accRndAll").onclick = () => rollAcc(ACC_SLOTS.map(([slot]) => slot));
   $("accFromBox").onclick = () => setAccFrom("box");

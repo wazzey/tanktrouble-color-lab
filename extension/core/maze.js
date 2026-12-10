@@ -2,7 +2,7 @@ import { GX_PAINT, PAINT_FX, isPat, patId } from "../content/colours.js";
 import { CUSTOM_ART, SIDE_DESIGN, treadPrint } from "../content/custom-boxes.js";
 import { imgCache, loadImg } from "../content/images.js";
 import { isLaika } from "../content/laika.js";
-import { MAP_THEMES, addRim, altOnFloor, bulletArt, mapFrame, rimFor } from "../content/maps.js";
+import { MAP_THEMES, addRim, bulletArt, mapFrame, rimFor } from "../content/maps.js";
 import { drawPartFx } from "../content/tank-icon.js";
 import {
   MAZE_GROUPS,
@@ -275,24 +275,40 @@ function mazeColours(t, id, ov) {
     }
   } // patterned parts carry their own colour
 }
-function aimAdapt(o) {
+function aimOutline(o) {
+  // an aim line or laser keeps its owner's colour; where that would be hard to see on the floor, a slightly wider line in
+  // white or near-black goes under each piece the game just drew, so it shows as an outline
   try {
-    const c = o.colour;
-    if (c === o.__ttclOut) {
+    const gd = o.graphicsData;
+    if (!gd || !gd.length || gd[0].__ttclEdge) {
       return;
-    }
-    const isStr = typeof c === "string";
-    const n = isStr ? (/^0x[0-9a-f]{6}$/i.test(c) ? parseInt(c.slice(2), 16) : NaN) : c;
+    } // (once per drawing: the game draws it afresh each frame)
+    const c = o.colour,
+      n = typeof c === "string" ? (/^0x[0-9a-f]{6}$/i.test(c) ? parseInt(c.slice(2), 16) : NaN) : c;
     if (typeof n !== "number" || Number.isNaN(n)) {
       return;
     } // (the game gives some tanks' beams their colour as text like '0x0d0208', others as a number)
-    o.__ttclIn = c;
-    const fl = MAP_FLOOR_NOW,
-      nh = fl ? altOnFloor("#" + n.toString(16).padStart(6, "0"), fl) : null,
-      nv = nh ? parseInt(nh.slice(1), 16) : n,
-      out = isStr ? "0x" + nv.toString(16).padStart(6, "0") : nv;
-    o.colour = out;
-    o.__ttclOut = out;
+    const rim = rimFor("0x" + n.toString(16).padStart(6, "0"), MAP_FLOOR_NOW);
+    if (!rim) {
+      return;
+    }
+    const edge = parseInt(rim[0].slice(1), 16),
+      under = [];
+    for (const d of gd) {
+      if (!d.lineWidth) {
+        continue;
+      }
+      const e = Object.assign(Object.create(Object.getPrototypeOf(d)), d, {
+        lineWidth: d.lineWidth + 3,
+        lineColor: edge,
+        _lineTint: edge,
+        lineAlpha: rim[1],
+      });
+      e.__ttclEdge = true;
+      under.push(e);
+    }
+    gd.unshift(...under);
+    o.dirty = true;
   } catch {}
 }
 function hookAimLines(game) {
@@ -317,8 +333,7 @@ function hookAimLines(game) {
         g.children.map((o) => ({
           ctor: o.constructor && o.constructor.name,
           colour: o.colour,
-          in: o.__ttclIn,
-          out: o.__ttclOut,
+          outlined: !!(o.graphicsData && o.graphicsData[0] && o.graphicsData[0].__ttclEdge),
           hooked: aimHooked.has(o),
           vis: o.visible,
           keys: Object.keys(o).slice(0, 20).join(","),
@@ -335,15 +350,16 @@ function hookAimLines(game) {
         P.__ttclAimP = true;
         const pu = P.update;
         P.update = function () {
-          aimAdapt(this);
-          return pu.apply(this, arguments);
+          const r = pu.apply(this, arguments);
+          aimOutline(this);
+          return r;
         };
       } // (every beam of that kind, including ones made after this check)
       if (aimHooked.has(o)) {
         continue;
       }
       aimHooked.add(o);
-      aimAdapt(o);
+      aimOutline(o);
     }
   }
 }
@@ -804,34 +820,31 @@ export function startMaze() {
       SG.fillStyle = fl > 0.5 ? "#000" : "#fff";
       SG.fillText((key + (sh ? " " + sh : "")).slice(0, 14), 2, li * cell + 10);
       paints.forEach((p, pi) => {
-        const mineCol = altOnFloor(p, floor, true),
-          mr = rimFor("0x" + mineCol.slice(1), floor),
-          mine = withRim(tint(fm, mineCol), fm, mr && mr[1] >= 0.9 ? mr : null);
-        const laserCol = altOnFloor(p, floor),
-          br = rimFor(p, floor),
-          bul = (() => {
-            const mk = document.createElement("canvas");
-            mk.width = fb.w;
-            mk.height = fb.h;
-            mk.getContext("2d").drawImage(src, fb.x, fb.y, fb.w, fb.h, 0, 0, fb.w, fb.h);
-            const c = document.createElement("canvas");
-            c.width = fb.w;
-            c.height = fb.h;
-            bulletArt(
-              c.getContext("2d"),
-              mk,
-              fb.w,
-              fb.h,
-              p,
-              lum(rgb(p)) > 0.55 ? "#111318" : "#f4f4f2",
-              undefined,
-              undefined,
-              br,
-            );
-            return c;
-          })();
+        const rim = rimFor(p, floor),
+          mine = withRim(tint(fm, p), fm, rim);
+        const bul = (() => {
+          const mk = document.createElement("canvas");
+          mk.width = fb.w;
+          mk.height = fb.h;
+          mk.getContext("2d").drawImage(src, fb.x, fb.y, fb.w, fb.h, 0, 0, fb.w, fb.h);
+          const c = document.createElement("canvas");
+          c.width = fb.w;
+          c.height = fb.h;
+          bulletArt(
+            c.getContext("2d"),
+            mk,
+            fb.w,
+            fb.h,
+            p,
+            lum(rgb(p)) > 0.55 ? "#111318" : "#f4f4f2",
+            undefined,
+            undefined,
+            rim,
+          );
+          return c;
+        })();
         const ms = score(mine, fm, (W - fm.w) / 2, (H - fm.h) / 2),
-          ls = lineScore(laserCol),
+          ls = lineScore(p),
           bs = score(bul, fb, (W - fb.w) / 2, (H - fb.h) / 2);
         worst.mine = Math.min(worst.mine, ms);
         worst.laser = Math.min(worst.laser, ls);
@@ -841,7 +854,7 @@ export function startMaze() {
         const x0 = cell * (1 + pi) * 3;
         SG.drawImage(fc, 0, 0, W, H, x0, li * cell, cell * 3, cell);
         SG.drawImage(mine, x0 + 4, li * cell + (cell - fm.h * 0.8) / 2, fm.w * 0.8, fm.h * 0.8);
-        SG.strokeStyle = laserCol;
+        SG.strokeStyle = p;
         SG.lineWidth = 2;
         SG.beginPath();
         SG.moveTo(x0 + cell * 0.9, li * cell + cell * 0.8);

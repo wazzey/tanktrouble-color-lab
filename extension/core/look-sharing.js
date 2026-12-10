@@ -396,7 +396,7 @@ export function needProof(ids) {
             (ids.length - ok) +
             " tank" +
             (ids.length - ok === 1 ? "" : "s") +
-            ". Try again from ⚙ Settings > Look sharing",
+            ". Try again from ⚙ Settings > ☁ Backup and look sharing",
       ok !== ids.length,
     );
     if (ok) {

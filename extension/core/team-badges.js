@@ -236,12 +236,17 @@ export function startTeamBadges() {
     } catch {}
   }, 1500);
   setInterval(() => {
-    for (const g of [...PAGE_GAMES]) {
-      try {
-        if (g && g.world && !g.pendingDestroy && !(g.canvas && g.canvas.closest(".garage"))) {
-          clTagGame(g);
-        } // (never on the tank in the garage)
-      } catch {}
-    }
+    requestIdleCallback(
+      () => {
+        for (const g of [...PAGE_GAMES]) {
+          try {
+            if (g && g.world && !g.pendingDestroy && !(g.canvas && g.canvas.closest(".garage"))) {
+              clTagGame(g);
+            } // (never on the tank in the garage)
+          } catch {}
+        }
+      },
+      { timeout: 1000 },
+    ); // (between frames: it walks every game's whole scene)
   }, 1000);
 }

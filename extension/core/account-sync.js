@@ -385,7 +385,7 @@ export async function applyOlder(pid, ver) {
   applySlice(pid, r.data);
   saveSettings();
   STATE[pid] = Object.assign(STATE[pid] || {}, { dirtyAt: Date.now() - LOOK_WAIT_MS });
-  toast("Earlier backup restored. Undo it in ⚙ Settings > Backup");
+  toast("Earlier backup restored. Undo it in ⚙ Settings > ☁ Backup and look sharing");
 }
 export function applyUndo() {
   const u = SETTINGS.backupUndo;

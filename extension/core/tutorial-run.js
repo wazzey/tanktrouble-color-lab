@@ -1,6 +1,7 @@
 import { post } from "../content/bridge-messages.js";
 import { TUT_LABEL, TUT_VER, V1_OVERVIEW, WHATS_NEW, tutCard, tutLayer } from "../content/tutorials.js";
 import { renderGarageSearch } from "./garage-search.js";
+import { openMazePage } from "./maze-tab.js";
 import { $, KEY_C, panel, toast } from "./panel.js";
 import { SETTINGS, TUTS, saveSettings, tutSave } from "./storage.js";
 import { setOpen, showTab } from "./tabs.js";
@@ -329,7 +330,7 @@ export function startTutorialRun() {
         el: () => $("rndAll").parentNode,
         area: "paint",
         t: "Random and party",
-        x: "<b>🎲 Random</b> makes a whole new look. <b>🎉</b> gives your tanks new colours every round. <b>▾</b> opens the random settings.",
+        x: "<b>🎲 Random</b> makes a whole new look. <b>🎉 Party</b> gives your tanks a new look every round. <b>▾</b> opens the random settings.",
       },
       {
         before: () => {
@@ -340,7 +341,7 @@ export function startTutorialRun() {
         el: () => $("rndBox"),
         area: "paint",
         t: "Random options",
-        x: "<b>Colours from</b>: any colour, your saved ones, patterns, or one box. <b>🎩 Items</b>: light up slots and 🎲 Random, party mode and the garage 🎲 also roll items for them.",
+        x: "<b>Colours from</b>: any colour, your saved ones, patterns, or one box. <b>🎩 Items</b>: light up slots and 🎲 Random, party mode and the garage 🎲 also roll items for them, from the Swatches box or <b>Any</b>. <b>🎲 Items only</b> changes just the items. <b>🎉 Party mode</b>: a new look every round.",
       },
       {
         before: () => {
@@ -351,7 +352,7 @@ export function startTutorialRun() {
         el: () => $("swatches"),
         area: "paint",
         t: "Swatches",
-        x: "Every box's paints and accessories, including the Color Lab boxes. Click one to use it. <b>Right-click</b> any paint or item to ★ favourite it: they all go in the <b>★ Favourites</b> tile.",
+        x: "Every box's paints and accessories, including the Color Lab boxes. Click one to use it; <b>🎩 Accessories</b> opens the box's items. <b>Right-click</b> any paint or item to ★ favourite it: they all go in the <b>★ Favourites</b> tile.",
       },
       {
         before: () => {
@@ -379,7 +380,10 @@ export function startTutorialRun() {
         x: "Make a team with a colour and share its code with up to 3 friends, or join one with a code. The owner can also 📨 invite players on Color Lab by name (click the box to see who's on) and ⏸ pause the team. When teammates play together they wear the team's colour, each in a shade they pick. A team whose colour is taken in that game wears its backup.",
       },
       {
-        before: () => showTab("maze"),
+        before: () => {
+          showTab("maze");
+          openMazePage("map");
+        },
         el: () => $("paneMaze"),
         area: "maze",
         t: "Maps 🗺",
@@ -388,10 +392,7 @@ export function startTutorialRun() {
       {
         before: () => {
           showTab("maze");
-          const el = $("mzPage");
-          if (el) {
-            el.scrollIntoView({ block: "start" });
-          }
+          openMazePage("page");
         },
         el: () => $("mzPage") || $("paneMaze"),
         area: "maze",
@@ -401,10 +402,7 @@ export function startTutorialRun() {
       {
         before: () => {
           showTab("maze");
-          const el = mazeBullets();
-          if (el) {
-            el.scrollIntoView({ block: "start" });
-          }
+          openMazePage("bullets");
         },
         el: () => mazeBullets() || $("paneMaze"),
         area: "maze",
@@ -416,7 +414,7 @@ export function startTutorialRun() {
         el: () => $("paneAch"),
         area: "ach",
         t: "Achievements 🏆",
-        x: "Color Lab's own achievements. Earn them in online rounds to unlock extra items (and, for the hardest, a paint) in the <b>Achievements</b> box. Each one says how to get it.",
+        x: "Color Lab's own achievements. Earn them in online rounds to unlock extra items (and, for the hardest, a paint) in the <b>Achievements</b> box. Tap a group to see its achievements: each one says how to get it.",
       },
       ...(DEV_BUILD
         ? [
@@ -430,19 +428,21 @@ export function startTutorialRun() {
           ]
         : []), // (item requests: not open to players yet)
       {
-        before: () => showTab("settings"),
+        before: () => {
+          showTab("settings");
+          for (const back of $("paneSet").querySelectorAll(".subpage.open .subback")) {
+            back.click();
+          } // (starts from Settings' own list, not one of its pages)
+        },
         el: () => $("paneSet"),
         area: "settings",
         t: "Settings ⚙",
-        x: "Hide anything you don't use (in the panel, the garage and on the page, or all of Color Lab's page boxes at once with <b>🪶 Lite mode</b>), turn maze patterns on or off, replay this tutorial, and make or load a <b>backup</b>.",
+        x: "<b>👁 What Color Lab shows</b>: hide anything you don't use (in the panel, the garage and on the page, or all of Color Lab's page boxes at once with <b>🪶 Lite mode</b>). Also here: the boxes you use, <b>☁ backup and look sharing</b>, messages to Color Lab, this tutorial again, and a backup file.",
       },
       {
         before: () => {
           showTab("settings");
-          const el = $("setShare");
-          if (el) {
-            el.scrollIntoView({ block: "center" });
-          }
+          $("navAccount").click();
         },
         el: () => $("setShare") || $("paneSet"),
         area: "settings",
@@ -452,10 +452,7 @@ export function startTutorialRun() {
       {
         before: () => {
           showTab("settings");
-          const el = $("setShare");
-          if (el) {
-            el.scrollIntoView({ block: "center" });
-          }
+          $("navAccount").click();
         },
         el: () => $("setShare") || $("paneSet"),
         area: "settings",
@@ -484,7 +481,7 @@ export function startTutorialRun() {
         },
         el: () => document.getElementById("ttclGear") || document.getElementById("settings"),
         t: "Color Lab in the game's settings ⚙",
-        x: "A quick Color Lab section in the game's top-right settings box: <b>On / Off</b>, <b>Sharing</b>, <b>Online / Offline</b>, plus your page theme, map, Laika and bullets from pictures, the version, update notes and <b>Check for updates</b>.",
+        x: "A quick Color Lab section in the game's top-right settings box: <b>Color Lab</b>, <b>Sharing my look</b>, <b>Online</b> and <b>Invisible</b> switches, plus your page theme, map, Laika and bullets from pictures, the version, update notes and <b>Check for updates</b>.",
       },
       {
         before: () => {
@@ -501,12 +498,12 @@ export function startTutorialRun() {
         el: () => null,
         wait: () => !!gq("button.ttcl-garage"),
         t: "Open the garage",
-        x: "Open one of your tanks' garage in the game (click your tank under the game). The tour carries on by itself when it opens.",
+        x: "Open one of your tanks' garage: click your tank under the game, then the 🔧 wrench on its card. The tour carries on by itself when it opens.",
       },
       {
         el: () => null,
         t: "Folders 📁",
-        x: "In <b>Color Lab</b>, the shelf starts with two folders: <b>Original</b> (the game's own boxes) and <b>Custom</b> (Color Lab's boxes, sorted by genre). Click a folder to open it and <b>← Back</b> to go up.",
+        x: "In <b>Color Lab</b> view (switch with the <b>Real / Color Lab</b> button next to Done), the shelf starts with two folders: <b>Original</b> (the game's own boxes) and <b>Custom</b> (Color Lab's boxes, sorted by genre). Click a folder to open it and <b>← Back</b> to go up.",
       },
       {
         el: () => gq("button.ttcl-garage"),
