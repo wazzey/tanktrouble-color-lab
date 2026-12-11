@@ -10,6 +10,7 @@ import { bulletMode, mapApplyNow, mapsFavsFirst, toggleMapFav } from "./map-them
 import { mazeTimer, perfOn } from "./maze.js";
 import { BULLET_COLS, bulletIcon, bulletWarn, isShown, mapThumb, renderMazeTab } from "./maze-tab.js";
 import { onlineFetch } from "./online.js";
+import { onlineUsable } from "./online-boxes.js";
 import { pageKeyNow, pagePal } from "./page.js";
 import { $, toast } from "./panel.js";
 import { renderSettings } from "./settings.js";
@@ -749,7 +750,7 @@ function gearQuick() {
         [
           ["", "A Color Lab paint…"],
           ...Object.keys(GX_PAINT)
-            .filter((k) => k.startsWith("pt-"))
+            .filter((k) => k.startsWith("pt-") && onlineUsable(k))
             .sort((a, b) => GX_PAINT[a].name.localeCompare(GX_PAINT[b].name))
             .map((k) => ["p:" + k, GX_PAINT[k].name]),
         ],

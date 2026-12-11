@@ -26,9 +26,12 @@ export const MAX_PRESETS = 10;
 export async function saveForm(saveAsNew) {
   const btn = $("save"),
     st = $("saveStatus");
-  const bad = PARTS.find(([k]) => partRows[k].txt.value.trim() && !normVal(partRows[k].txt.value));
+  const bad = PARTS.find(
+    ([k]) =>
+      partRows[k].txt.classList.contains("bad") || (partRows[k].txt.value.trim() && !normVal(partRows[k].txt.value)),
+  );
   if (bad) {
-    return setStatus(st, `✗ ${bad[1]} isn't a valid hex or pattern`, "err");
+    return setStatus(st, `✗ ${bad[1]} isn't a valid hex or a paint you can use`, "err");
   }
   btn.disabled = true;
   btn.textContent = "Saving…";

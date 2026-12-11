@@ -325,21 +325,23 @@ function hookAimLines(game) {
       }
     } catch {}
   }
-  window.__ttclDbg = () =>
-    JSON.stringify({
-      floor: MAP_FLOOR_NOW,
-      groups: groups.map(([k, g]) => [
-        k,
-        g.children.map((o) => ({
-          ctor: o.constructor && o.constructor.name,
-          colour: o.colour,
-          outlined: !!(o.graphicsData && o.graphicsData[0] && o.graphicsData[0].__ttclEdge),
-          hooked: aimHooked.has(o),
-          vis: o.visible,
-          keys: Object.keys(o).slice(0, 20).join(","),
-        })),
-      ]),
-    });
+  if (DEV_BUILD) {
+    window.__ttclDbg = () =>
+      JSON.stringify({
+        floor: MAP_FLOOR_NOW,
+        groups: groups.map(([k, g]) => [
+          k,
+          g.children.map((o) => ({
+            ctor: o.constructor && o.constructor.name,
+            colour: o.colour,
+            outlined: !!(o.graphicsData && o.graphicsData[0] && o.graphicsData[0].__ttclEdge),
+            hooked: aimHooked.has(o),
+            vis: o.visible,
+            keys: Object.keys(o).slice(0, 20).join(","),
+          })),
+        ]),
+      });
+  }
   for (const [, grp] of groups) {
     for (const o of grp.children) {
       if (!o || typeof o.update !== "function" || !("colour" in o)) {

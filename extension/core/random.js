@@ -1,9 +1,10 @@
-import { PATTERN_AVG } from "../content/colours.js";
+import { PATTERN_AVG, isPat, patId } from "../content/colours.js";
 import { normVal, partyColours } from "../content/registries.js";
 import { randomAccessories, renderAccs } from "./accessories.js";
 import { DEV_TROPHIES, syncDevTrophies } from "./achievements.js";
 import { CUSTOM_BOXES, boxShown } from "./custom-box-art.js";
 import { loggedInIds, refreshTanks } from "./game-socket.js";
+import { onlineUsable } from "./online-boxes.js";
 import { $, PARTS, formAcc, schedulePreview, setPart, toast } from "./panel.js";
 import { saveForm } from "./panel-actions.js";
 import { COLOR_HISTORY, PLAYER_COLOR_MAP, SETTINGS, allBoxes, saveSettings } from "./storage.js";
@@ -26,7 +27,7 @@ function savedPool() {
       });
     }
   }
-  return [...pool];
+  return [...pool].filter((value) => !isPat(value) || onlineUsable(patId(value))); // (a Pre-release paint only while its box is open)
 }
 function sourcePool(src) {
   if (src === "saved") {

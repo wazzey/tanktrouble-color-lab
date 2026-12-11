@@ -198,7 +198,7 @@ function renderPresets(id, d) {
           return;
         }
         d.presets.splice(i, 1);
-        if (d.active >= d.presets.length || d.active === i) {
+        if (d.active === i) {
           d.active = 0;
         } else if (d.active > i) {
           d.active--;

@@ -2,6 +2,7 @@ import { GX_PAINT, isPat, patId } from "../content/colours.js";
 import { breathe, garageFake, garageReal } from "../content/garage-folders.js";
 import { getCustomArt, isCustomKey } from "./custom-box-art.js";
 import { hasOverrides, sharedLook } from "./look-sharing.js";
+import { readDrawOnly, readLookKeys } from "./online-boxes.js";
 import { REDRAW_STAMP, applyOverrides, goneAccountIds, guestIds, origFetch, seenAccountIds } from "./network.js";
 import { noteGameState } from "./game-queue.js";
 import { partyRoll } from "./random.js";
@@ -76,7 +77,9 @@ export async function warmLooks(only) {
     }
     return;
   } // (your tanks aren't known yet)
+  const unknown = [];
   const addKeys = (e) => {
+    unknown.push(...readLookKeys(e));
     for (const p of ["turret", "base", "treads"]) {
       const v = e[p];
       if (isPat(v) && GX_PAINT[patId(v)]) {
@@ -103,6 +106,9 @@ export async function warmLooks(only) {
       addKeys(sl);
     }
   } // a look its owner shared
+  for (const key of await readDrawOnly(unknown)) {
+    keys.add(key);
+  } // (a Pre-release item or paint an ex-tester kept, or a tester wears: drawn only)
   for (const k of keys) {
     try {
       if (isCustomKey(k)) {

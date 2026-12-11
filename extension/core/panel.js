@@ -6,6 +6,7 @@ import { renderAccs, thumbCache } from "./accessories.js";
 import { forgetAssetMap, getAssetMap, loadAccessories, resolvePaint } from "./assets.js";
 import { getCustomArt, gxPaintIcon } from "./custom-box-art.js";
 import { mazeFeature } from "./maze.js";
+import { onlineUsable } from "./online-boxes.js";
 import { lightUrl, renderPalette, renderSources } from "./palette.js";
 import { randomColours } from "./random.js";
 import { resolved, updateSaveLabel } from "./saved-looks.js";
@@ -83,7 +84,16 @@ export function setForm(src) {
 }
 export function getForm() {
   const o = {};
-  PARTS.forEach(([k]) => (o[k] = normVal(partRows[k].txt.value)));
+  PARTS.forEach(([k]) => {
+    const row = partRows[k];
+    if (row.txt.classList.contains("bad")) {
+      o[k] = null;
+    } else if (!row.txt.value.trim() && row.keep) {
+      o[k] = row.keep;
+    } else {
+      o[k] = normVal(row.txt.value);
+    }
+  });
   const mz = {};
   PARTS.forEach(([k]) => {
     if (isPat(o[k]) && !partRows[k].mz.checked) {
@@ -104,6 +114,7 @@ export const realVal = (field) => {
 };
 export function setPart(k, v) {
   const n = normVal(v);
+  partRows[k].keep = !n && isPat(v) ? v : null; // (a paint this copy doesn't know, like a Pre-release one an ex-tester kept: saved as it is unless the part is changed)
   partRows[k].txt.value = n ? showVal(n) : "";
   partRows[k].txt.classList.remove("bad");
   paintChip(k);
@@ -661,14 +672,16 @@ select:focus{border-color:#427fff}
     });
     r.addEventListener("mousedown", () => selectPart(key));
     pick.addEventListener("input", () => {
+      partRows[key].keep = null;
       txt.value = "0x" + pick.value.slice(1);
       txt.classList.remove("bad");
       paintChip(key);
       schedulePreview();
     });
     txt.addEventListener("input", () => {
+      partRows[key].keep = null;
       const n = normVal(txt.value);
-      txt.classList.toggle("bad", !!txt.value.trim() && !n);
+      txt.classList.toggle("bad", !!txt.value.trim() && (!n || (isPat(n) && !onlineUsable(patId(n))))); // (a typed Pre-release paint only works with beta)
       paintChip(key);
       schedulePreview();
     });

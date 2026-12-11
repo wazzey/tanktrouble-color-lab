@@ -6,13 +6,18 @@ import { CUSTOM_BOXES, boxShown, customItems, customTitle, gxCanIcon, gxPaintIco
 import { customBoxPic } from "./draw-swap.js";
 import { BOX15_IMG, getBox15 } from "./garage-boxes.js";
 import { colourName, favPaintId, favPaints, gameItemName, isFav, toggleFav } from "./garage-search.js";
+import { onlineUsable } from "./online-boxes.js";
 import { $, iconMap, schedulePreview, selPart, setPart, toast } from "./panel.js";
 import { COLOR_HISTORY, SETTINGS, allBoxes, saveSettings, saveToStorage } from "./storage.js";
 
 // Colour sets offered by the swatch menu and the random-source menu
 function colourSets() {
   const sets = [
-    ["recent", "Recent colours", COLOR_HISTORY.map(normVal).filter(Boolean)],
+    [
+      "recent",
+      "Recent colours",
+      COLOR_HISTORY.map(normVal).filter((value) => value && (!isPat(value) || onlineUsable(patId(value)))),
+    ],
     ["favs", "Favourites", favPaints().map(normVal).filter(Boolean)],
     ["patterns", "Pattern paints", Object.keys(PATTERN_AVG).map((id) => "p:" + id)],
   ];

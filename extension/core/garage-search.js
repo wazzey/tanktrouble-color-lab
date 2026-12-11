@@ -38,14 +38,19 @@ import {
   applySprayCanFx,
   garageGame,
   garageLocal,
+  getGarageUndoCount,
+  holdGarageUndo,
+  muteGarageUndo,
   onGarageTank,
   placeGarageBar,
   readGarageIcons,
+  readGarageUndo,
   selPid,
   wantGarageBox,
 } from "./garage.js";
 import { bgAdd, garageAllOn, garageAllRaw, garageMode, syncGarageBack } from "./garage-boxes.js";
 import { mazeBackerTreads, mazeFeature } from "./maze.js";
+import { onlineUsable } from "./online-boxes.js";
 import { lightUrl } from "./palette.js";
 import { $, PARTS, toast } from "./panel.js";
 import { MAX_PRESETS } from "./panel-actions.js";
@@ -141,9 +146,16 @@ export function toggleFav(fid) {
   saveSettings();
   return i < 0;
 }
-export const favPaints = () => (SETTINGS.favs || []).filter((f) => f.startsWith("p|")).map((f) => f.slice(2));
+export const favPaints = () =>
+  (SETTINGS.favs || [])
+    .filter((f) => f.startsWith("p|"))
+    .map((f) => f.slice(2))
+    .filter((value) => !isPat(value) || onlineUsable(patId(value)));
 export const favItems = (slot) =>
-  (SETTINGS.favs || []).filter((f) => f.startsWith("a|" + slot + "|")).map((f) => f.slice(3 + slot.length));
+  (SETTINGS.favs || [])
+    .filter((f) => f.startsWith("a|" + slot + "|"))
+    .map((f) => f.slice(3 + slot.length))
+    .filter((value) => !value.startsWith("ttcl:") || onlineUsable(value.slice(5).split(":")[0])); // (a Pre-release favourite only while its box is open: an ex-tester's stays saved, unused)
 export const gameItemName = (key) =>
   GAME_NAMES[key] ||
   RESTYLE_ITEMS[key] ||
@@ -307,6 +319,61 @@ function garageApply(r, part) {
     })
     .catch(() => toast("Couldn't reach the game", true));
 }
+// ↶ Undo: puts back the tank's last change in the view the garage shows. Color Lab: the look as it was. Real: what each
+// part wore, sent the way the garage sends it, so a real tank goes through the same checks
+async function garageUndo() {
+  const pid = selPid();
+  if (!pid || garageRolling || garageSwitching()) {
+    return;
+  }
+  const lab = garageAllOn(pid),
+    entry = PLAYER_COLOR_MAP[pid];
+  if (lab && entry) {
+    let next = readGarageUndo(pid, true, false);
+    while (next && !entry.presets.includes(next.preset)) {
+      readGarageUndo(pid, true);
+      next = readGarageUndo(pid, true, false);
+    } // (changes to a saved look that's since been deleted can't be undone: they're dropped)
+    if (next && entry.presets[entry.active] !== next.preset) {
+      return toast("Not undone: that change was on another saved look. Switch back to it in 💾 Looks to undo it", true);
+    } // (kept for when you switch back. It's the saved look itself, not its place in the list, which moves when a look is deleted)
+  }
+  const step = readGarageUndo(pid, lab);
+  if (!step) {
+    return toast(
+      lab && getGarageUndoCount(pid, false)
+        ? "Your last change went to your real tank: switch to View: Real to undo it"
+        : "Nothing to undo on this tank yet",
+    );
+  } // (a real change made from the Color Lab view, before this tank's garage was seen, is undone from Real)
+  muteGarageUndo(true);
+  let ok = true;
+  try {
+    if (lab) {
+      garageLocal(pid, (look) => {
+        for (const key of Object.keys(look)) {
+          delete look[key];
+        }
+        Object.assign(look, step.look);
+      });
+      if (step.look.fresh) {
+        step.preset.fresh = true;
+        saveToStorage();
+      } // (an untouched "+ New look" copy is one again, so it's still tidied away if it stays the same)
+    } else {
+      for (const [kind, part, before] of step.real.slice().reverse()) {
+        const r = kind === "paint" ? { kind, value: before } : { kind, slot: part, value: before };
+        if (!(await garageSend(r, part === "tread" ? "treads" : part).catch(() => false))) {
+          ok = false;
+        }
+      }
+    }
+  } finally {
+    muteGarageUndo(false);
+  }
+  garageRedraw();
+  toast(ok ? "↶ Undone" : "Couldn't undo all of that", !ok);
+}
 // 🎲 in the garage: a random paint on the turret, base and treads, plus a random item for each slot lit under 🎩 in the
 // panel. It picks from what the garage is showing: Real = only what you own (saved for real), Color Lab = everything
 let garageRolling = false;
@@ -373,6 +440,7 @@ async function garageRandom() {
     }
   } // (Real: warn first if something it replaces can't be put back)
   garageRolling = true;
+  holdGarageUndo(true);
   let ok = 0;
   try {
     for (const [r, part] of jobs) {
@@ -382,6 +450,7 @@ async function garageRandom() {
     }
   } finally {
     garageRolling = false;
+    holdGarageUndo(false);
   }
   garageRedraw();
   toast(ok ? "🎲 New look" : "Couldn't change the tank", !ok);
@@ -1016,7 +1085,7 @@ function renderGarageLooks(p) {
             return;
           }
           e.presets.splice(i, 1);
-          if (e.active >= e.presets.length || e.active === i) {
+          if (e.active === i) {
             e.active = 0;
           } else if (e.active > i) {
             e.active--;
@@ -1941,6 +2010,7 @@ export function addGarageButton() {
     );
     cog.style.marginLeft = "-4px";
     cog.style.minWidth = "24px";
+    mk("ttcl-gundo", "↶ Undo", "Put back your last change to this tank (Color Lab)", () => garageUndo());
     if (DEV_BUILD) {
       mk("ttcl-greq", "🧩", "Request an item: put your own accessory on your tank and send it in (Color Lab)", () => {
         setOpen(true);

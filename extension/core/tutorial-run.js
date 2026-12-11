@@ -2,6 +2,7 @@ import { post } from "../content/bridge-messages.js";
 import { TUT_LABEL, TUT_VER, V1_OVERVIEW, WHATS_NEW, tutCard, tutLayer } from "../content/tutorials.js";
 import { renderGarageSearch } from "./garage-search.js";
 import { openMazePage } from "./maze-tab.js";
+import { onlineFetch } from "./online.js";
 import { $, KEY_C, panel, toast } from "./panel.js";
 import { SETTINGS, TUTS, saveSettings, tutSave } from "./storage.js";
 import { setOpen, showTab } from "./tabs.js";
@@ -32,6 +33,9 @@ export function consentChoose(then) {
     SETTINGS.consent = d.value;
     SETTINGS.goOffline = d.value !== "share";
     saveSettings();
+    if (d.value === "share") {
+      onlineFetch().catch(() => {});
+    } // (connects straight away, instead of showing "Server offline" until the next check up to 30 seconds later)
     if (then) {
       then();
     }

@@ -2,10 +2,30 @@
 // New installs get the tutorial (garage or panel, then the other one if they want). People who already had Color Lab
 // only get "What's new" for the things added since the version they last saw. Progress is saved (tt_tutorial), and
 // the backup copy keeps it through a reinstall. The ? buttons in the panel and the garage replay any of it.
-export const TUT_VER = 25,
-  TUT_LABEL = "v1.5.4";
+export const TUT_VER = 26,
+  TUT_LABEL = "v1.5.5";
 export const WHATS_NEW = [
   // [version, emoji, text] - version 1: the first v2.6 notes, version 2: added since
+  [
+    26,
+    "↶",
+    "<b>Undo</b> (garage): take back your last changes, up to 30 for each tank, in View: Color Lab or Real. A Random counts as one step, and Real never takes off a paint or item you can't get back",
+  ],
+  [
+    26,
+    "🧪",
+    "<b>Items still being tested</b>: when another player wears one, it now shows on their tank as it is instead of in plain colours",
+  ],
+  [
+    26,
+    "⚡",
+    "<b>Look sharing</b>: if you change your look over and over, your newest look keeps reaching other players, just spaced out a little more each time, instead of pausing for up to a minute",
+  ],
+  [
+    26,
+    "🔧",
+    "<b>Fixes</b>: deleting a saved look keeps the one you're wearing, a garage that can't load now closes properly instead of getting stuck, choosing Share connects straight away, quick changes in View: Real go through in order, and crash reports only come from Color Lab itself",
+  ],
   [
     25,
     "🎉",

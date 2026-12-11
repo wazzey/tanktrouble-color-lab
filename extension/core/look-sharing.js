@@ -12,6 +12,7 @@ import { readWornLoss } from "./garage-boxes.js";
 import { colourName, gameItemName } from "./garage-search.js";
 import { loggedInIds, lookupById, refreshSoon, refreshTanks, rpc, warmLooks } from "./game-socket.js";
 import { laikaSkinFor, laikaSkinOn } from "./laika-look.js";
+import { readDrawOnly, readLookKeys } from "./online-boxes.js";
 import { pageKeyNow, pagePal } from "./page.js";
 import { toast } from "./panel.js";
 import { renderSettings } from "./settings.js";
@@ -192,6 +193,7 @@ export function fetchShared(ids, quiet) {
               }
               return;
             } // server not reachable: asked again a little later
+            await readDrawOnly(part.flatMap((id) => (r.data.looks[id] ? readLookKeys(r.data.looks[id].look) : [])));
             for (const id of part) {
               const l = r.data.looks[id],
                 look = l ? sharedClean(l.look) : null,
@@ -475,8 +477,17 @@ export function shareMyLooks(force, soon) {
   clearTimeout(shareUpTimer);
   shareUpTimer = setTimeout(
     async () => {
-      const proof = [];
-      for (const id of loggedInIds()) {
+      try {
+        const others = JSON.parse(localStorage.getItem("ttclShareTimes") || "{}");
+        for (const id in others) {
+          SHARE_TIMES[id] = [...new Set([...(SHARE_TIMES[id] || []), ...others[id]])].sort(
+            (first, second) => first - second,
+          );
+        }
+      } catch {} // (uploads from your other TankTrouble tabs count too)
+      const proof = [],
+        lastSent = (id) => Math.max(0, ...(SHARE_TIMES[id] || []));
+      for (const id of [...loggedInIds()].sort((first, second) => lastSent(first) - lastSent(second))) {
         if (!/^\d{1,12}$/.test(String(id))) {
           continue;
         }
@@ -518,19 +529,55 @@ export function shareMyLooks(force, soon) {
         } // nothing to take down
         {
           const now = Date.now(),
-            t = (SHARE_TIMES[id] = (SHARE_TIMES[id] || []).filter((x) => now - x < 60000)); // (clicking 🎲 over and over: at most 6 uploads a minute a tank; the newest look goes up when the minute is over)
-          if (t.length >= 6) {
-            clearTimeout(shareMyLooks.later);
-            shareMyLooks.later = setTimeout(() => shareMyLooks(), 60000 - (now - t[0]) + 300);
+            t = (SHARE_TIMES[id] = (SHARE_TIMES[id] || []).filter((x) => now - x < 60000));
+          const all = Object.values(SHARE_TIMES)
+            .flat()
+            .filter((x) => now - x < 60000)
+            .sort((first, second) => first - second);
+          let wait = 0;
+          if (all.length >= 8) {
+            wait = 60000 - (now - all[all.length - 8]);
+          } else if (all.length >= 4) {
+            wait = [7500, 10000, 15000, 20000][all.length - 4] - (now - all[all.length - 1]);
+          } // (all your tanks together: past 4 quick ones, 7.5, 10, 15 then 20 seconds apart)
+          if (wait <= 0 && t.length >= 6) {
+            wait = 60000 - (now - t[0]);
+          } else if (wait <= 0 && t.length) {
+            wait = [0, 1000, 3000, 7000, 12000, 18000][t.length] - (now - t[t.length - 1]);
+          }
+          if (wait > 0) {
+            if (!(shareMyLooks.laterAt > now && shareMyLooks.laterAt <= now + wait)) {
+              clearTimeout(shareMyLooks.later);
+              shareMyLooks.laterAt = now + wait;
+              shareMyLooks.later = setTimeout(() => shareMyLooks(false, true), wait);
+            } // (one timer for every tank: the soonest one wins, and the others are looked at again then)
             continue;
           }
           t.push(now);
-        }
+          try {
+            const others = JSON.parse(localStorage.getItem("ttclShareTimes") || "{}");
+            for (const tank in others) {
+              SHARE_TIMES[tank] = [...new Set([...(SHARE_TIMES[tank] || []), ...others[tank]])]
+                .filter((x) => now - x < 60000)
+                .sort((first, second) => first - second);
+            } // (another tab may have sent one while this one was busy)
+            localStorage.setItem(
+              "ttclShareTimes",
+              JSON.stringify(
+                Object.fromEntries(
+                  Object.entries(SHARE_TIMES).map(([tank, times]) => [tank, times.filter((x) => now - x < 60000)]),
+                ),
+              ),
+            );
+          } catch {}
+        } // (a tank changing over and over goes up a little slower each time: 1, 3, 7, 12 then 18 seconds apart, at most 6
+        // a minute and 8 for all your tanks across your TankTrouble tabs, well under the server's limits, always its newest look. It's back to
+        // straight away once it has been quiet for a minute)
         const r = await shareCall(look ? { op: "put", pid: String(id), look } : { op: "delete", pid: String(id) });
         if (r && r.ok) {
           SHARE_SENT[id] = sig;
         } else if (r && r.status === 429) {
-          setTimeout(() => shareMyLooks(), r.data && r.data.error === "too fast" ? 1200 : 60000);
+          setTimeout(() => shareMyLooks(false, true), r.data && r.data.error === "too fast" ? 1200 : 60000);
           return;
         } // (saved twice within a second: the server wants a moment, so the latest look goes up just after)
         else if (r && r.status === 403 && /guest/.test(String((r.data && r.data.error) || ""))) {
@@ -630,6 +677,7 @@ export function hasOverrides() {
   return false;
 }
 
+let liveTurn = Promise.resolve();
 export function startLookSharing() {
   document.addEventListener(
     "click",
@@ -655,14 +703,19 @@ export function startLookSharing() {
         setTimeout(() => updateNeeded(d.res.data && d.res.data.min), 0);
       }
     } else if (d.type === "shareLive" && shareSee()) {
-      // a watched tank's owner just saved a new look: it pops in straight away
-      const id = String(d.pid),
-        look = sharedClean(d.look),
-        before = JSON.stringify((SHARED[id] && SHARED[id].look) || null);
-      SHARED[id] = { look, at: Date.now() };
-      if (!ownedHere(id) && JSON.stringify(look) !== before) {
-        redrawShared([id]);
-      }
+      // a watched tank's owner just saved a new look: it pops in straight away (in the order they came)
+      liveTurn = liveTurn
+        .then(() => readDrawOnly(readLookKeys(d.look)))
+        .then(() => {
+          const id = String(d.pid),
+            look = sharedClean(d.look),
+            before = JSON.stringify((SHARED[id] && SHARED[id].look) || null);
+          SHARED[id] = { look, at: Date.now() };
+          if (!ownedHere(id) && JSON.stringify(look) !== before) {
+            redrawShared([id]);
+          }
+        })
+        .catch(() => {});
     }
   });
   setInterval(() => {

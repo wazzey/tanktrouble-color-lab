@@ -19,6 +19,7 @@ import {
   toggleMapFav,
 } from "./map-themes.js";
 import { patternSourceFor } from "./maze.js";
+import { onlineUsable } from "./online-boxes.js";
 import { mapT, pageKeyNow, pagePal } from "./page.js";
 import { $, toast } from "./panel.js";
 import { SETTINGS, saveSettings } from "./storage.js";
@@ -841,7 +842,7 @@ export function renderMazeTab() {
     o0.textContent = "A Color Lab paint…";
     ps.appendChild(o0);
     for (const k of Object.keys(GX_PAINT)
-      .filter((paintKey) => paintKey.startsWith("pt-"))
+      .filter((paintKey) => paintKey.startsWith("pt-") && onlineUsable(paintKey))
       .sort((a, b) => GX_PAINT[a].name.localeCompare(GX_PAINT[b].name))) {
       const o = document.createElement("option");
       o.value = "p:" + k;

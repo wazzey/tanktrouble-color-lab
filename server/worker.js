@@ -191,6 +191,9 @@ async function ensureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS beta_players (pid TEXT PRIMARY KEY, at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS beta_copies (hash TEXT PRIMARY KEY, pid TEXT, at INTEGER NOT NULL)"), // (pid: the beta player who proved their account on it, or null when given by hand)
     env.DB.prepare(
+      "CREATE TABLE IF NOT EXISTS pre_worn (pid TEXT NOT NULL, key TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (pid, key))",
+    ), // (the Pre-release items and paints a tank wore while beta: still its to show after beta ends, from any preset)
+    env.DB.prepare(
       "CREATE TABLE IF NOT EXISTS box_state (box TEXT PRIMARY KEY, state TEXT NOT NULL, at INTEGER NOT NULL)",
     ), // (a Color Lab box not out yet: "beta" for beta copies, "live" for everyone)
     env.DB.prepare(
@@ -637,7 +640,7 @@ async function watchCopy(env, ctx, kh, ih) {
     const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM copies WHERE ih = ? AND at > ?")
       .bind(ih, Date.now() - DAY)
       .first();
-    if (n && n.n >= 5) {
+    if (n && n.n >= 10) {
       ctx.waitUntil(
         alertOnce(
           env,
@@ -877,7 +880,12 @@ async function ttDetails(pid) {
     });
     const j = await r.json();
     const d = j && j.result && j.result.data;
-    return d && String(d.playerId) === String(pid) ? d : null;
+    if (d && String(d.playerId) === String(pid)) {
+      return d;
+    }
+    return j && j.result && j.result.result === false && j.result.message === "Failed to retrieve player details"
+      ? false
+      : null; // (false: TankTrouble says there's no such player, its exact answer for a deleted account)
   } catch {
     return null;
   }
@@ -1208,6 +1216,33 @@ async function readOnlineBoxes(env, shown) {
       })),
   }));
 }
+// A box sent online, or one of its items, goes out only when its box is live for everyone, to a beta copy while the box
+// is in beta, or (an item) while a shared look or a team wears it, so it can be drawn on that tank, or for a copy whose
+// own proven tank wore it while beta (its look not shared). Nowhere else
+async function readOnlineAllowed(env, kind, id, kh) {
+  const item =
+      kind === "obox" ? null : await env.DB.prepare("SELECT box FROM online_items WHERE key = ?").bind(id).first(),
+    box = kind === "obox" ? id : item && item.box;
+  if (!box) {
+    return false;
+  }
+  const state = await env.DB.prepare("SELECT state FROM box_state WHERE box = ?").bind(box).first();
+  if (state && state.state === "live") {
+    return true;
+  }
+  if (state && state.state === "beta" && kh && (await readBeta(env, kh))) {
+    return true;
+  }
+  if (kind === "obox") {
+    return false;
+  }
+  const worn = await env.DB.prepare(
+    "SELECT 1 FROM looks WHERE instr(look, ?) > 0 OR instr(look, ?) > 0 OR instr(look, ?) > 0 UNION ALL SELECT 1 FROM teams WHERE paint = ? UNION ALL SELECT 1 FROM pre_worn p JOIN verified v ON v.pid = p.pid WHERE p.key = ? AND v.keyhash = ? LIMIT 1",
+  )
+    .bind('"ttcl:' + id + '"', '"ttcl:' + id + ":", '"p:' + id + '"', "p:" + id, id, kh || "")
+    .first();
+  return !!worn;
+}
 // Pre-release paints and items by key, for drawing only: a copy without beta that sees one on a tank (its own or
 // another player's) asks for it here, so it shows as it is instead of a plain colour. Nothing here puts it in a garage
 async function readOnlineItems(env, keys) {
@@ -1216,7 +1251,9 @@ async function readOnlineItems(env, keys) {
   }
   const marks = keys.map(() => "?").join(","),
     [items, pics] = await env.DB.batch([
-      env.DB.prepare("SELECT key, slot, name, at, info FROM online_items WHERE key IN (" + marks + ")").bind(...keys),
+      env.DB.prepare("SELECT key, box, slot, name, at, info FROM online_items WHERE key IN (" + marks + ")").bind(
+        ...keys,
+      ),
       env.DB.prepare("SELECT item, part, at FROM online_pics WHERE item IN (" + marks + ")").bind(...keys),
     ]);
   const parse = (v) => {
@@ -1228,6 +1265,7 @@ async function readOnlineItems(env, keys) {
   };
   return (items.results || []).map((it) => ({
     key: it.key,
+    box: it.box,
     slot: it.slot,
     name: it.name,
     at: it.at,
@@ -1254,6 +1292,78 @@ async function readBeta(env, kh, keyHashes = []) {
     .bind(kh, proved.pid, Date.now())
     .run();
   return true;
+}
+// Pre-release items and paints (in boxes not out for everyone) go on a look or a team only from a beta copy.
+// Every copy still gets them to show on testers' tanks. A look keeps any it already had, or any its tank wore while beta;
+// a team keeps any it already had.
+async function readPreKeys(env) {
+  const rows =
+    (
+      await env.DB.prepare(
+        "SELECT i.key FROM online_items i LEFT JOIN box_state s ON s.box = i.box WHERE COALESCE(s.state, '') != 'live'",
+      ).all()
+    ).results || [];
+  return new Set(rows.map((row) => row.key));
+}
+async function getPreDenied(env, kh) {
+  const preKeys = await readPreKeys(env);
+  if (!preKeys.size || (await readBeta(env, kh))) {
+    return null;
+  }
+  return (value) =>
+    preKeys.has(
+      String(value)
+        .replace(/^(p|ttcl):/, "")
+        .split(":")[0],
+    );
+}
+async function applyPreKeys(env, pid, kh, look, before) {
+  const preKeys = await readPreKeys(env);
+  if (!preKeys.size) {
+    return;
+  }
+  const readKey = (value) =>
+    String(value)
+      .replace(/^(p|ttcl):/, "")
+      .split(":")[0];
+  if (await readBeta(env, kh)) {
+    const worn = [
+      ...new Set(
+        [look.turret, look.base, look.treads, look.bullet, ...Object.values(look.acc || {})]
+          .filter(Boolean)
+          .map(readKey)
+          .filter((key) => preKeys.has(key)),
+      ),
+    ];
+    return worn;
+  }
+  let had = {};
+  try {
+    had = before ? JSON.parse(before) : {};
+  } catch {}
+  const kept = new Set(
+    [had.turret, had.base, had.treads, had.bullet, ...Object.values(had.acc || {})].filter(Boolean).map(readKey),
+  );
+  const worn = (await env.DB.prepare("SELECT key FROM pre_worn WHERE pid = ?").bind(pid).all()).results || [];
+  for (const row of worn) {
+    kept.add(row.key);
+  }
+  const denied = (value) => preKeys.has(readKey(value)) && !kept.has(readKey(value));
+  for (const part of ["turret", "base", "treads", "bullet"]) {
+    if (look[part] && denied(look[part])) {
+      delete look[part];
+    }
+  }
+  if (look.acc) {
+    for (const slot of Object.keys(look.acc)) {
+      if (denied(look.acc[slot])) {
+        delete look.acc[slot];
+      }
+    }
+    if (!Object.keys(look.acc).length) {
+      delete look.acc;
+    }
+  }
 }
 async function sendFeedback(env, req, ctx) {
   if (!env.DISCORD_BOT_TOKEN || !env.REPORT_CHANNEL_ID) {
@@ -1607,7 +1717,7 @@ async function applyTeamAsk(env, req) {
     .bind(pid)
     .first();
   const readColour = (v) => (Number.isInteger(v) && v >= 0 && v < TEAM_COLOURS ? v : null);
-  const readLook = () => {
+  const readLook = async () => {
     const name =
         typeof body.name === "string" ? body.name.replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 24) : "",
       colour = readColour(body.colour),
@@ -1615,11 +1725,19 @@ async function applyTeamAsk(env, req) {
     if (!name || colour === null || backup === null || colour === backup) {
       return null;
     }
+    let paint = typeof body.paint === "string" && /^p:[a-z0-9-]{1,40}$/.test(body.paint) ? body.paint : null;
+    const denied = paint ? await getPreDenied(env, kh) : null;
+    if (denied && denied(paint)) {
+      const team = mine ? await env.DB.prepare("SELECT paint FROM teams WHERE id = ?").bind(mine.team).first() : null;
+      if (!team || team.paint !== paint) {
+        paint = null;
+      }
+    } // (a Pre-release paint only from a beta copy, or the team already had it)
     return {
       name,
       colour,
       backup,
-      paint: typeof body.paint === "string" && /^p:[a-z0-9-]{1,40}$/.test(body.paint) ? body.paint : null,
+      paint,
       mode: body.mode === "turret" ? "turret" : "full",
     };
   };
@@ -1633,7 +1751,7 @@ async function applyTeamAsk(env, req) {
     if (mine) {
       return json({ error: "leave your team first" }, 409);
     }
-    const look = readLook();
+    const look = await readLook();
     if (!look) {
       return json({ error: "give the team a name and two different colours" }, 400);
     }
@@ -1759,7 +1877,7 @@ async function applyTeamAsk(env, req) {
     return json(await readTeam(env, pid, now));
   }
   if (act === "edit" && own) {
-    const look = readLook();
+    const look = await readLook();
     if (!look) {
       return json({ error: "give the team a name and two different colours" }, 400);
     }
@@ -4371,13 +4489,13 @@ function cleanLook(l) {
   } // the bullets they chose
   if (typeof l.desc === "string") {
     const desc = l.desc
-      .replace(/[^\n\x20-\x7E\u00A0-\u00FF]/g, "")
+      .replace(/[^\n\x20-\x7E\u00A0-\u00FF]|"/g, "")
       .trim()
       .slice(0, 300);
     if (desc) {
       out.desc = desc;
     }
-  } // (the look in words, written by the extension for Fit of the day)
+  } // (the look in words, written by the extension for Fit of the day. No quotes, so it can't pass for a worn item)
   if (l.fb != null && typeof l.fb === "object") {
     const f = {};
     for (const part of ["turret", "base", "treads"]) {
@@ -4951,7 +5069,7 @@ export default {
           .concat([env.DB.prepare("DELETE FROM looks WHERE pid IN (SELECT pid FROM names WHERE guest = 1)")]),
       );
     }
-    // proven tanks whose account TankTrouble has since banned: their looks come down (a few each day, the longest-unchecked first)
+    // proven tanks whose account TankTrouble has since banned or no longer has: their looks come down (a few each day, the longest-unchecked first)
     const pv =
       (
         await env.DB.prepare(
@@ -4960,24 +5078,35 @@ export default {
       ).results || [];
     const out = [];
     for (const r of pv) {
-      const d = await ttDetails(r.pid);
-      if (!d) {
+      const d = await ttDetails(r.pid),
+        gone = d === false && (await ttDetails(r.pid)) === false; // (TankTrouble says twice the account no longer exists, like a deleted guest)
+      if (!d && !gone) {
         continue;
       }
-      await rememberName(env, r.pid, d);
-      if (d.banned) {
-        out.push((d.username || r.pid) + " (" + r.pid + ")");
-        await env.DB.batch([
+      const known = gone
+        ? await env.DB.prepare("SELECT name, guest FROM names WHERE pid = ?").bind(String(r.pid)).first()
+        : null;
+      if (!gone) {
+        await rememberName(env, r.pid, d);
+      }
+      if (gone || d.banned) {
+        out.push(((gone ? known && known.name : d.username) || r.pid) + " (" + r.pid + (gone ? ", gone" : "") + ")");
+        const drops = [
           env.DB.prepare("DELETE FROM looks WHERE pid = ?").bind(String(r.pid)),
           env.DB.prepare("DELETE FROM verified WHERE pid = ?").bind(String(r.pid)),
           env.DB.prepare("INSERT INTO swept (pid, name, guest, why, at) VALUES (?, ?, ?, ?, ?)").bind(
             String(r.pid),
-            d.username || null,
-            d.guest ? 1 : 0,
-            "banned on TankTrouble",
+            (gone ? known && known.name : d.username) || null,
+            (gone ? known && known.guest : d.guest) ? 1 : 0,
+            gone ? "account gone from TankTrouble" : "banned on TankTrouble",
             now,
           ),
-        ]);
+        ];
+        if (gone) {
+          drops.push(env.DB.prepare("DELETE FROM names WHERE pid = ?").bind(String(r.pid)));
+          drops.push(env.DB.prepare("DELETE FROM pre_worn WHERE pid = ?").bind(String(r.pid)));
+        }
+        await env.DB.batch(drops);
         if (env.HUB) {
           ctx.waitUntil(
             hub(env)
@@ -5024,7 +5153,7 @@ export default {
                   .join(", ") +
                 ")"
               : "no guest looks") +
-            (out.length ? "; banned accounts: " + out.join(", ") : ""),
+            (out.length ? "; banned or gone accounts: " + out.join(", ") : ""),
           "events: " + (eventCounts.length ? eventCounts.map((e) => e.kind + " " + e.n).join(", ") : "none"),
         ].join(" · "),
       );
@@ -5205,7 +5334,7 @@ export default {
       }
       await watchCopy(env, ctx, kh, ih);
       await touchPresence(env, kh, req);
-      const row = await env.DB.prepare("SELECT keyhash, updated FROM looks WHERE pid = ?").bind(pid).first();
+      const row = await env.DB.prepare("SELECT keyhash, updated, look FROM looks WHERE pid = ?").bind(pid).first();
       const ver = await env.DB.prepare("SELECT keyhash FROM verified WHERE pid = ?").bind(pid).first(),
         mine = !!(ver && ver.keyhash === kh); // (a tank its owner proved is theirs)
       if (
@@ -5254,13 +5383,14 @@ export default {
       if (!look) {
         return json({ error: "bad look" }, 400);
       }
-      const s = JSON.stringify(look);
-      if (s.length > MAX_LOOK) {
-        return json({ error: "too big" }, 413);
-      }
       const now = Date.now();
       if (row && now - row.updated < MIN_GAP_MS) {
         return json({ error: "too fast" }, 429);
+      }
+      const preWorn = (await applyPreKeys(env, pid, kh, look, row && row.look)) || [];
+      const s = JSON.stringify(look);
+      if (s.length > MAX_LOOK) {
+        return json({ error: "too big" }, 413);
       }
       {
         const c = saves.get(kh) || { m: [], warned: 0 };
@@ -5368,11 +5498,14 @@ export default {
           env.DB.prepare("DELETE FROM claims WHERE at < ?").bind(now - DAY),
         ]);
       }
-      await env.DB.prepare(
-        "INSERT INTO looks (pid, look, keyhash, updated) VALUES (?, ?, ?, ?) ON CONFLICT(pid) DO UPDATE SET look = excluded.look, keyhash = excluded.keyhash, updated = excluded.updated",
-      )
-        .bind(pid, s, kh, now)
-        .run();
+      await env.DB.batch([
+        env.DB.prepare(
+          "INSERT INTO looks (pid, look, keyhash, updated) VALUES (?, ?, ?, ?) ON CONFLICT(pid) DO UPDATE SET look = excluded.look, keyhash = excluded.keyhash, updated = excluded.updated",
+        ).bind(pid, s, kh, now),
+        ...preWorn.map((key) =>
+          env.DB.prepare("INSERT OR IGNORE INTO pre_worn (pid, key, at) VALUES (?, ?, ?)").bind(pid, key, now),
+        ),
+      ]); // (a beta copy's Pre-release wear is kept for the tank together with its look, and only when the look is saved)
       ctx.waitUntil(
         (async () => {
           const same = await env.DB.prepare(
@@ -5579,7 +5712,15 @@ export default {
             .filter((k) => /^[a-z0-9-]{1,48}$/.test(k)),
         ),
       ].slice(0, 24);
-      return json({ items: await readOnlineItems(env, keys) }, 200, { "Cache-Control": "public, max-age=300" });
+      const sentKey = String(req.headers.get("X-TTCL-Key") || ""),
+        kh = KEY.test(sentKey) ? await sha256(sentKey) : null,
+        shown = [];
+      for (const key of keys) {
+        if (await readOnlineAllowed(env, "oitem", key, kh)) {
+          shown.push(key);
+        }
+      } // (only items someone is wearing, or out for everyone)
+      return json({ items: await readOnlineItems(env, shown) }, 200, { "Cache-Control": "private, max-age=300" });
     }
     if (url.pathname === "/v1/online" && (req.method === "GET" || req.method === "POST")) {
       // how many Color Lab copies are online, and who of those that chose to be shown
@@ -5604,7 +5745,7 @@ export default {
           await touchPresence(env, kh, req);
           const beta = await readBeta(env, kh, await readKeyHashes(b.keys)),
             states = (await env.DB.prepare("SELECT box, state FROM box_state").all()).results || [],
-            sent = ((await env.DB.prepare("SELECT box FROM online_boxes").all()).results || []).map((r) => r.box);
+            sent = states.filter((r) => r.state === "live" || (beta && r.state === "beta")).map((r) => r.box);
           return json(
             Object.assign({}, await publicOnline(env, now), {
               beta,
@@ -5615,8 +5756,8 @@ export default {
               onlineBoxes: b.ol === true ? await readOnlineBoxes(env, sent) : undefined,
               onlineAt: await readOnlineAt(env, sent),
             }),
-          ); // (everyone sees the same list, the owner's copy included, and only this copy's own beta access. Every copy
-          // gets the items sent online so it can show them on other tanks; only beta copies get their box opened)
+          ); // (everyone sees the same list, the owner's copy included, and only this copy's own beta access. Pre-release
+          // boxes go only to beta copies: a copy without beta gets an empty list, which also clears what it kept from before)
         }
       }
       return json(out);
@@ -5815,7 +5956,11 @@ export default {
       // The address carries when it was sent (?v=), so a copy keeps it for good and asks again only for a new one
       await ensureTables(env);
       const [, kind, id, part] = onlinePic,
-        row =
+        sentKey = String(req.headers.get("X-TTCL-Key") || "");
+      if (!(await readOnlineAllowed(env, kind, id, KEY.test(sentKey) ? await sha256(sentKey) : null))) {
+        return json({ error: "not found" }, 404);
+      } // (a Pre-release picture only for a beta copy, or for an item someone wears: never for anyone who just knows its address)
+      const row =
           kind === "obox"
             ? part
               ? null
@@ -5834,7 +5979,7 @@ export default {
         {
           headers: {
             "Content-Type": "image/png",
-            "Cache-Control": url.searchParams.has("v") ? "public, max-age=31536000, immutable" : "public, max-age=60",
+            "Cache-Control": url.searchParams.has("v") ? "private, max-age=31536000, immutable" : "private, max-age=60",
             "Access-Control-Allow-Origin": "*",
           },
         },

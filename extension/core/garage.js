@@ -43,12 +43,21 @@ import { renderList } from "./saved-looks.js";
 import { PLAYER_COLOR_MAP, normEntry, saveToStorage, syncActive } from "./storage.js";
 
 export function garageWrite(body) {
-  const r = garageWriteInner(body);
+  let id = null;
   try {
-    const id = String((JSON.parse(body).params || [])[0]);
+    id = String((JSON.parse(body).params || [])[0]);
+  } catch {}
+  const entry = id && PLAYER_COLOR_MAP[id],
+    before = entry ? { preset: entry.presets[entry.active], look: structuredClone(entry.presets[entry.active]) } : null;
+  const r = garageWriteInner(body);
+  if (id) {
     (r ? garageFake : garageReal).add(id);
     garagePid = id;
-  } catch {}
+  }
+  if (r && id) {
+    const made = PLAYER_COLOR_MAP[id];
+    noteGarageUndo(id, true, before || { preset: made.presets[made.active], look: {} });
+  } // (a garage change kept in the Color Lab view: which saved look it was on and how it was, for ↶ Undo)
   setTimeout(renderGarageMaze, 0);
   return r;
 }
@@ -189,6 +198,43 @@ export async function applyGarageReal(pid) {
     } catch {}
   }
 }
+// ↶ Undo in the garage: each tank's changes, newest last, kept apart for the Color Lab view (the look as it was) and
+// Real (what each part wore). Changes made while held, like one 🎲 roll, undo as one step
+const undoSteps = {};
+let undoHeld = 0,
+  undoMuted = false;
+export function holdGarageUndo(hold) {
+  undoHeld = hold ? Date.now() : 0;
+}
+export function muteGarageUndo(mute) {
+  undoMuted = mute;
+}
+export function noteGarageUndo(id, lab, step) {
+  if (undoMuted) {
+    return;
+  }
+  const key = id + (lab ? ":lab" : ":real"),
+    steps = (undoSteps[key] = undoSteps[key] || []),
+    last = steps[steps.length - 1];
+  if (undoHeld && last && last.held === undoHeld) {
+    if (step.real) {
+      last.real = last.real.concat(step.real);
+    }
+    return;
+  } // (the same roll: its first look is the one to go back to)
+  steps.push(Object.assign({ held: undoHeld }, step));
+  if (steps.length > 30) {
+    steps.shift();
+  }
+}
+export function readGarageUndo(id, lab, take = true) {
+  const steps = undoSteps[id + (lab ? ":lab" : ":real")];
+  if (!steps || !steps.length) {
+    return null;
+  }
+  return take ? steps.pop() : steps[steps.length - 1];
+}
+export const getGarageUndoCount = (id, lab) => (undoSteps[id + (lab ? ":lab" : ":real")] || []).length;
 // Edit the tank's active look from the garage. create = make a saved tank if there isn't one yet.
 export function garageLocal(id, fn, create) {
   let e = PLAYER_COLOR_MAP[id];
@@ -543,7 +589,7 @@ function watchGarageMain(st) {
       }
       st.__ttclTries = 0;
       toast("The garage couldn't load. Try opening it again", true);
-      const done = document.querySelector(".garage form button");
+      const done = document.querySelector(".garage form button[type=submit]");
       if (done) {
         done.click();
       }

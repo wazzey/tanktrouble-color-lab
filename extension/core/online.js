@@ -6,7 +6,7 @@ import { incognito, shareCall, shareMine, srvOn } from "./look-sharing.js";
 import { isShown } from "./maze-tab.js";
 import { readOnlineList, startOnlineBoxes } from "./online-boxes.js";
 import { toast } from "./panel.js";
-import { SETTINGS, saveSettings } from "./storage.js";
+import { SETTINGS, saveSettings, storageLoaded, whenStorage } from "./storage.js";
 import { clBadge } from "./team-badges.js";
 import { esc } from "./trophy-counting.js";
 
@@ -163,9 +163,12 @@ export async function onlineFetch() {
       readBoxChange(listHere);
     }
     try {
-      localStorage.setItem("ttclBoxes", JSON.stringify(ids));
+      localStorage.setItem(
+        "ttclBoxes",
+        JSON.stringify({ live: r.data.boxes.live || [], beta: r.data.boxes.beta || [], at: Date.now() }),
+      );
     } catch {}
-  } // (saved, so a beta copy's test boxes still show offline)
+  } // (saved, so the boxes still show offline: a beta copy's test boxes only for a day after the server last said so)
   if (!onlineErr) {
     onlineData = r.data;
     try {
@@ -418,10 +421,25 @@ export function startOnline() {
   try {
     onlineData = JSON.parse(localStorage.getItem("ttclOnlineLast") || "null");
   } catch {} // the last list shows at once while the fresh one loads
-  try {
-    applyBoxStates(JSON.parse(localStorage.getItem("ttclBoxes") || "[]").map(String));
-  } catch {}
-  startOnlineBoxes();
+  const readSavedBoxes = () => {
+    if (!storageLoaded) {
+      whenStorage().then(readSavedBoxes);
+      return;
+    } // (whether this copy is online is in its settings, which arrive a moment after start-up)
+    let open = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem("ttclBoxes") || "null");
+      if (Array.isArray(saved)) {
+        open = saved.map(String).filter((id) => srvOn() || id !== "testing");
+      } else if (saved && Array.isArray(saved.live)) {
+        const betaStill = srvOn() && Date.now() - Number(saved.at) < 86400000 && Array.isArray(saved.beta);
+        open = saved.live.concat(betaStill ? saved.beta : []).map(String);
+      } // (an array: saved by 1.5.4 and older, live and beta boxes together, until the server next answers)
+    } catch {} // (Pre-release boxes stay open only while this copy is online and the server said it has beta within a day)
+    applyBoxStates(open);
+    startOnlineBoxes(open);
+  };
+  readSavedBoxes();
   {
     {
       let tries = 0;

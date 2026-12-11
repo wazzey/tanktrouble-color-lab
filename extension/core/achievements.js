@@ -22,7 +22,7 @@ export let DEV_TROPHIES = DEV_BUILD;
 export const syncDevTrophies = () => {
   DEV_TROPHIES = DEV_BUILD && !SETTINGS.devOff;
 };
-export const boxOpen = (id) => DEV_TROPHIES || PUBLIC_BOXES.has(id);
+export const boxOpen = (id) => DEV_TROPHIES || (DEV_BUILD && id === "testing") || PUBLIC_BOXES.has(id); // (the owner's DEV copy always has Pre-release, dev options or not)
 // Boxes not out yet, switched on from the admin: for everyone, or for beta copies only. A box that was already open stays open
 let serverBoxes = [];
 export const releaseBox = (id) => PUBLIC_BOXES.has(id) && !serverBoxes.includes(id); // public in the zip itself, not by the server

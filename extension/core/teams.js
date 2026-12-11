@@ -5,6 +5,7 @@ import { loggedInIds, lookupById } from "./game-socket.js";
 import { redrawShared, shareCall, shareSee } from "./look-sharing.js";
 import { mazeTanks } from "./maze.js";
 import { onlineFetch, readOnlineNames } from "./online.js";
+import { onlineUsable, readDrawOnly, readLookKeys } from "./online-boxes.js";
 import { $, toast } from "./panel.js";
 import { uiConfirm } from "./settings.js";
 import { SETTINGS, saveSettings } from "./storage.js";
@@ -80,7 +81,7 @@ export function fetchTeams(ids) {
           const team = res.data.teams[id] || null;
           TEAMS[id] = { at: now, team };
           if (team && team.p) {
-            getCustomArt(patId(team.p));
+            readDrawOnly(readLookKeys({ turret: team.p })).then(() => getCustomArt(patId(team.p)));
           }
         }
       }
@@ -532,7 +533,7 @@ function populateTeamForm(box, pid, data, team) {
   for (const [value, text] of [
     ["", "No paint: shades of the team colour"],
     ...Object.keys(GX_PAINT)
-      .filter((key) => key.startsWith("pt-"))
+      .filter((key) => key.startsWith("pt-") && (onlineUsable(key) || "p:" + key === pick.paint)) // (the team's own Pre-release paint stays, kept from beta)
       .sort((first, second) => GX_PAINT[first].name.localeCompare(GX_PAINT[second].name))
       .map((key) => ["p:" + key, GX_PAINT[key].name]),
   ]) {
@@ -541,6 +542,12 @@ function populateTeamForm(box, pid, data, team) {
     opt.textContent = text;
     paint.appendChild(opt);
   }
+  if (pick.paint && ![...paint.options].some((opt) => opt.value === pick.paint)) {
+    const opt = document.createElement("option");
+    opt.value = pick.paint;
+    opt.textContent = "Your team's paint";
+    paint.appendChild(opt);
+  } // (a Pre-release paint the team kept, whose name hasn't arrived yet)
   paint.value = pick.paint;
   paint.title = "A Color Lab paint every member wears instead of the colour";
   const mode = document.createElement("select");

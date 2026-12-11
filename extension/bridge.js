@@ -399,6 +399,7 @@ import { applyVault, readAccountKey, readDetails, readVault } from "./vault.js";
         d.op === "itemmore" ||
         d.op === "community" ||
         d.op === "opic" ||
+        d.op === "oinfo" ||
         (DEV_BUILD &&
           (d.op === "inbox" || d.op === "alerts" || d.op === "fdraft" || d.op === "owner" || d.op === "ownerup")))
     ) {
@@ -465,10 +466,11 @@ import { applyVault, readAccountKey, readDetails, readVault } from "./vault.js";
           d.op === "watch" ||
           d.op === "latest" ||
           d.op === "crash" ||
-          d.op === "community" ||
-          d.op === "opic"
+          d.op === "community"
         ) {
           send(null);
+        } else if (d.op === "opic" || d.op === "oinfo") {
+          readCopyKey().then((key) => send(key)); // (a Pre-release picture or item: the server gives it to a beta copy, or a copy whose own tank wore it, which it knows by this key)
         } else if (d.op === "online") {
           // the copy's key, and its accounts' own keys (proof of the accounts on it, for beta access)
           Promise.all([readCopyKey(), readVault()])

@@ -3,10 +3,10 @@ import { noteRealGarageChange } from "../content/garage-folders.js";
 import { isTrophyVal } from "../content/laika-trophies.js";
 import { normVal } from "../content/registries.js";
 import { trophyUsable } from "./achievements.js";
-import { customUsable, isCustomKey } from "./custom-box-art.js";
+import { boxOfKey, customUsable, isCustomKey } from "./custom-box-art.js";
 import { trophyAccValue } from "./draw-swap.js";
-import { noteRealWrite, refreshSoon, warmLooks } from "./game-socket.js";
-import { applyGarageReal, garageWrite } from "./garage.js";
+import { lookupById, noteRealWrite, refreshSoon, warmLooks } from "./game-socket.js";
+import { applyGarageReal, garageWrite, noteGarageUndo } from "./garage.js";
 import { garageAllOn, hatTutorial, noteTutorials, readWornLoss, rewriteGarage } from "./garage-boxes.js";
 import { LOOKS_SEEN } from "./laika-look.js";
 import { toast } from "./panel.js";
@@ -30,6 +30,7 @@ export let origFetch;
 // the game skips redrawing a tank whose details look the same. Without it, a tank drawn while one of its Color Lab
 // pictures was still loading (a quick refresh) kept the missing picture until the next look change
 export const REDRAW_STAMP = {};
+const realTurns = {};
 const isAjax = (input) => {
   try {
     const u = new URL(typeof input === "string" ? input : input.url, location.href);
@@ -103,11 +104,14 @@ export function applyOverrides(node, depth) {
             let val = String(c.acc[slot]);
             if (isTrophyVal(val)) {
               const k = val.slice(5);
-              val = c.__shared || (isCustomKey(k) ? customUsable(k) : trophyUsable(k)) ? trophyAccValue(k) : null;
+              val =
+                c.__shared || (isCustomKey(k) ? customUsable(k) || boxOfKey(k) === "testing" : trophyUsable(k))
+                  ? trophyAccValue(k)
+                  : null;
               if (!val) {
                 continue;
               }
-            } // (a shared look shows its owner's items, unlocked by you or not)
+            } // (a shared look shows its owner's items, unlocked by you or not; your own shows a Pre-release item you kept after beta)
             node[slot + "Accessory"] = val;
             changed = true;
           }
@@ -192,8 +196,10 @@ export function startNetwork() {
           call = JSON.parse(body);
         } catch {}
         const [, part, value] = (call && call.params) || [];
-        return readWornLoss(bp, /garage\.setColour/.test(body) ? "paint" : "acc", String(part), String(value)).then(
-          (loss) => {
+        const kind = /garage\.setColour/.test(body) ? "paint" : "acc";
+        const turn = (realTurns[bp] || Promise.resolve()).then(() => {
+          const wornBefore = lookupById(bp).catch(() => null); // (what this part wore, for ↶ Undo)
+          return readWornLoss(bp, kind, String(part), String(value)).then((loss) => {
             if (loss) {
               toast(loss, true);
               applyGarageReal(bp);
@@ -202,9 +208,27 @@ export function startNetwork() {
               });
             }
             noteRealWrite();
-            return origFetch(input, init);
-          },
-        );
+            return origFetch(input, init).then(async (res) => {
+              const [answer, details] = await Promise.all([
+                res
+                  .clone()
+                  .json()
+                  .catch(() => null),
+                wornBefore,
+              ]);
+              if (answer && answer.result && answer.result.result && details) {
+                const before =
+                  kind === "paint" ? (details[part + "Colour"] || {}).rawValue : (details[part + "Accessory"] ?? "0");
+                if (before != null && String(before) !== String(value)) {
+                  noteGarageUndo(bp, false, { real: [[kind, String(part), String(before)]] });
+                }
+              }
+              return res;
+            });
+          });
+        });
+        realTurns[bp] = Promise.race([turn.catch(() => {}), new Promise((resolve) => setTimeout(resolve, 8000))]);
+        return turn; // (a tank's real changes go one at a time, so each knows what the part wore just before it; one that hangs holds the next back 8 seconds at most)
       }
     }
     if (body.includes('"tanktrouble.achievement.')) {

@@ -221,8 +221,10 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     m.op === "opic" &&
     /^(obox|oitem)\/[a-z0-9-]{1,48}(\.(icon|side|parts))?\.png\?v=\d{1,15}$/.test(String(m.name || ""))
   ) {
-    // a picture of a box sent online, given back as a data address
-    fetch(SHARE_BASE + "/v1/" + m.name)
+    // a picture of a box sent online, given back as a data address (with this copy's key: Pre-release pictures are for beta copies)
+    fetch(SHARE_BASE + "/v1/" + m.name, {
+      headers: /^[0-9a-f]{64}$/.test(String(m.key || "")) ? { "X-TTCL-Key": String(m.key) } : {},
+    })
       .then(async (r) => {
         if (!r.ok) {
           reply({ ok: false });
@@ -365,6 +367,20 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   } else if (m.op === "announce") {
     // the Color Lab team's live announcement (nothing about you is sent)
     url = SHARE_BASE + "/v1/announce";
+  } else if (m.op === "oinfo") {
+    // Pre-release items and paints seen on a tank, for drawing only (the server answers only for ones someone wears)
+    const keys = (Array.isArray(m.ids) ? m.ids : [])
+      .map(String)
+      .filter((x) => /^[a-z0-9-]{1,48}$/.test(x))
+      .slice(0, 24);
+    if (!keys.length) {
+      reply({ ok: true, data: { items: [] } });
+      return;
+    }
+    url = SHARE_BASE + "/v1/oinfo?keys=" + keys.join(",");
+    if (/^[0-9a-f]{64}$/.test(String(m.key || ""))) {
+      opt = { headers: { "X-TTCL-Key": String(m.key) } };
+    } // (this copy's key: an ex-tester's own kept items show even with look sharing off)
   } else {
     reply({ ok: false });
     return;
