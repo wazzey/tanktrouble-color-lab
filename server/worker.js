@@ -3365,10 +3365,12 @@ async function releaseStoreCheck(env) {
             .replace(/\s+/g, " ");
           const title = /<b>([^<]+)<\/b>:?\s*/.exec(text);
           let about = (title ? text.slice(title.index + title[0].length) : text).replace(/<[^>]+>/g, "").trim();
-          about = about.split(/[.;]|, (?:and|or|each|from|only|so|but|up|the|whether|which|while)\b/)[0].trim();
-          if (about.length > 100) {
-            about = about.slice(0, 100).replace(/[\s,]+\S*$/, "") + "...";
-          } // (a point's name and the first part of what it does, e.g. "Teams: make a team and share its code")
+          about = about.split(/[.;](?:\s|$)/)[0].trim();
+          if (about.length > 250) {
+            const cut = about.slice(0, 250),
+              clause = cut.lastIndexOf(", ");
+            about = (clause > 100 ? cut.slice(0, clause) : cut.replace(/[\s,]+\S*$/, "")) + "...";
+          } // (a point's name and its first sentence, cut at a comma when it's very long, never mid-phrase)
           lines.push("- " + (title ? title[1].replace(/:$/, "") + (about ? ": " + about : "") : about));
         }
       }
