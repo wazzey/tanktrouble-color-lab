@@ -3,8 +3,7 @@ import { shareCall } from "./look-sharing.js";
 // Crash reports: an error in Color Lab's own code, or the game stopping while Color Lab runs, goes to the Color Lab
 // team with only the version, what broke and where (nothing about the player), and only while look sharing is on
 const CRASH_SENT = new Set();
-let CRASH_LAST = null,
-  UPDATE_AT = ""; // (the game loop wrapper's own place in content.js, which is in every game error's stack)
+let CRASH_LAST = null;
 
 export function startCrashReports() {
   window.addEventListener("error", (e) => {
@@ -12,7 +11,7 @@ export function startCrashReports() {
     CRASH_LAST = { msg: String(e.message || ""), stack };
     if (readFrames(stack).some(isOwnFrame)) {
       applyCrashReport("error", CRASH_LAST.msg, stack);
-    } // (an error that only passes through the wrapper is the game's or another extension's, not Color Lab's)
+    } // (the server tells Color Lab's own errors from ones only passing through its hooks by where it broke)
   });
   const wait = setInterval(() => {
     if (!window.Phaser || !Phaser.Game) {
@@ -25,9 +24,6 @@ export function startCrashReports() {
     const update = Phaser.Game.prototype.update;
     Phaser.Game.prototype.update = function (...args) {
       frames++;
-      if (!UPDATE_AT) {
-        UPDATE_AT = readFrames(new Error().stack)[0] || "-";
-      }
       return update.apply(this, args);
     };
     setInterval(() => {
@@ -72,4 +68,4 @@ function readFrames(stack) {
     .map((line) => (/([\w.-]+\.js):(\d+)(?::(\d+))?/.exec(line) || [])[0])
     .filter(Boolean);
 }
-const isOwnFrame = (frame) => frame.startsWith("content.js:") && frame !== UPDATE_AT;
+const isOwnFrame = (frame) => frame.startsWith("content.js:");

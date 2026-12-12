@@ -76,7 +76,7 @@ If you send an item request (🧩 Request tab), the server keeps the picture you
 
 ### Crash reports
 
-If you chose **Share** (and haven't gone offline), an error in Color Lab's own code, or TankTrouble's game stopping while Color Lab runs, sends a short report: Color Lab's version, the error message and where in the code it happened (file names and line numbers). It carries no key, player ID or name. The server counts each report per day and keeps them for 60 days, and the first of each kind each day goes to the author's private Discord. With **Keep it local**, nothing is sent.
+If you chose **Share** (and haven't gone offline), an error in Color Lab's own code or in TankTrouble's code called through it, or TankTrouble's game stopping while Color Lab runs, sends a short report: Color Lab's version, the error message and where in the code it happened (file names and line numbers). It carries no key, player ID or name. The server counts each report per day and keeps them for 60 days, and the first of each kind each day goes to the author's private Discord. With **Keep it local**, nothing is sent.
 
 ### Announcements and updates
 

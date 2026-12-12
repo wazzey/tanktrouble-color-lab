@@ -382,7 +382,16 @@ const ipHash = (env, req) =>
   ); // (changes every day: can't be followed from one day to the next)
 
 // ---------- alerts: kept for the admin page, and sent to the owner's Discord (or similar) webhook if one is set ----------
-const URGENT = new Set(["quarantine", "flood", "spam", "admin lockout", "urgent test", "crash", "tanktrouble update"]); // (only these ping you; everything else is posted quietly)
+const URGENT = new Set([
+  "quarantine",
+  "flood",
+  "spam",
+  "admin lockout",
+  "urgent test",
+  "crash",
+  "tanktrouble error",
+  "tanktrouble update",
+]); // (only these ping you; everything else is posted quietly)
 async function alert(env, kind, text) {
   try {
     await env.DB.batch([
@@ -394,9 +403,6 @@ async function alert(env, kind, text) {
       env.DB.prepare("DELETE FROM events WHERE at < ?").bind(Date.now() - 30 * DAY),
     ]);
   } catch {}
-  if (kind === "tanktrouble error") {
-    return;
-  } // (kept on your admin page only, never posted to Discord)
   const urgent = URGENT.has(kind),
     who =
       urgent && /^\d{15,22}$/.test(String(env.ALERT_MENTION || "").trim()) ? String(env.ALERT_MENTION).trim() : null; // (your Discord user ID: urgent alerts ping you)
@@ -405,7 +411,7 @@ async function alert(env, kind, text) {
     allowed_mentions: { users: who ? [who] : [] },
   });
   const channel =
-    (kind === "crash" && env.CRASH_CHANNEL_ID) ||
+    ((kind === "crash" || kind === "tanktrouble error") && env.CRASH_CHANNEL_ID) ||
     ((kind === "tanktrouble update" || kind === "store") && env.UPDATES_CHANNEL_ID) ||
     env.ALERT_CHANNEL_ID; // (crash reports to #crashes, updates to #updates, everything else to #logs)
   if (env.DISCORD_BOT_TOKEN && channel) {
@@ -2834,9 +2840,9 @@ async function noteCrash(env, req, ctx) {
   if (!kind) {
     return json({ error: "bad kind" }, 400);
   }
-  if (kind === "error" && !/content\.js:/.test(String(b.where || ""))) {
+  if (kind === "error" && !/^content\.js:/.test(String(b.where || ""))) {
     kind = "game";
-  } // (no Color Lab line among the last calls before it broke: a TankTrouble error, not Color Lab's)
+  } // (it broke outside Color Lab's code and only passed through Color Lab's hooks: a TankTrouble error, not Color Lab's)
   await ensureTables(env);
   const ver = String(req.headers.get("X-TTCL-Version") || "?").slice(0, 20),
     msg = String(b.msg || "").slice(0, 200),
@@ -3295,7 +3301,9 @@ async function weeklySummary(env) {
       (await count("SELECT COALESCE(SUM(n), 0) AS n FROM crashes WHERE day >= ? AND kind = 'error'", since)) +
       " errors, " +
       (await count("SELECT COALESCE(SUM(n), 0) AS n FROM crashes WHERE day >= ? AND kind = 'freeze'", since)) +
-      " freezes",
+      " freezes, " +
+      (await count("SELECT COALESCE(SUM(n), 0) AS n FROM crashes WHERE day >= ? AND kind = 'game'", since)) +
+      " TankTrouble errors",
   ];
   await env.DB.prepare("DELETE FROM crashes WHERE day < ?")
     .bind(new Date(now - 60 * DAY).toISOString().slice(0, 10))
