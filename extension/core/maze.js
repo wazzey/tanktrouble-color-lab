@@ -2,7 +2,7 @@ import { GX_PAINT, PAINT_FX, isPat, patId } from "../content/colours.js";
 import { CUSTOM_ART, SIDE_DESIGN, treadPrint } from "../content/custom-boxes.js";
 import { imgCache, loadImg } from "../content/images.js";
 import { isLaika } from "../content/laika.js";
-import { MAP_THEMES, addRim, bulletArt, mapFrame, rimFor } from "../content/maps.js";
+import { MAP_THEMES, addRim, bulletArt, mapFrame, readBeamColour, readFloorTones, rimFor } from "../content/maps.js";
 import { drawPartFx } from "../content/tank-icon.js";
 import {
   MAZE_GROUPS,
@@ -275,12 +275,13 @@ function mazeColours(t, id, ov) {
     }
   } // patterned parts carry their own colour
 }
-function aimOutline(o) {
-  // an aim line or laser keeps its owner's colour; where that would be hard to see on the floor, a slightly wider line in
-  // white or near-black goes under each piece the game just drew, so it shows as an outline
+let aimFloor = null; // (a beam crosses the whole maze, so it's judged on the floor's average, not its lightest and darkest bits or tiles)
+function applyAimVisibility(o) {
+  // an aim line or laser keeps its owner's colour unless it would barely show on the floor; then it's nudged just enough
+  // to be seen, still one line at the game's own width (no edge)
   try {
     const gd = o.graphicsData;
-    if (!gd || !gd.length || gd[0].__ttclEdge) {
+    if (!gd || !gd.length || gd[0].__ttclSeen) {
       return;
     } // (once per drawing: the game draws it afresh each frame)
     const c = o.colour,
@@ -288,26 +289,24 @@ function aimOutline(o) {
     if (typeof n !== "number" || Number.isNaN(n)) {
       return;
     } // (the game gives some tanks' beams their colour as text like '0x0d0208', others as a number)
-    const rim = rimFor("0x" + n.toString(16).padStart(6, "0"), MAP_FLOOR_NOW);
-    if (!rim) {
+    if (!MAP_FLOOR_NOW) {
       return;
     }
-    const edge = parseInt(rim[0].slice(1), 16),
-      under = [];
-    for (const d of gd) {
-      if (!d.lineWidth) {
-        continue;
-      }
-      const e = Object.assign(Object.create(Object.getPrototypeOf(d)), d, {
-        lineWidth: d.lineWidth + 3,
-        lineColor: edge,
-        _lineTint: edge,
-        lineAlpha: rim[1],
-      });
-      e.__ttclEdge = true;
-      under.push(e);
+    if (!aimFloor || aimFloor.of !== MAP_FLOOR_NOW) {
+      aimFloor = MAP_FLOOR_NOW.slice(0, 3);
+      aimFloor.of = MAP_FLOOR_NOW;
     }
-    gd.unshift(...under);
+    const colour = readBeamColour(n, aimFloor);
+    if (colour === n) {
+      return;
+    }
+    for (const d of gd) {
+      if (d.lineWidth) {
+        d.lineColor = colour;
+        d._lineTint = colour;
+      }
+    }
+    gd[0].__ttclSeen = true;
     o.dirty = true;
   } catch {}
 }
@@ -334,7 +333,7 @@ function hookAimLines(game) {
           g.children.map((o) => ({
             ctor: o.constructor && o.constructor.name,
             colour: o.colour,
-            outlined: !!(o.graphicsData && o.graphicsData[0] && o.graphicsData[0].__ttclEdge),
+            nudged: (o.graphicsData && o.graphicsData[0] && o.graphicsData[0].__ttclSeen) === true,
             hooked: aimHooked.has(o),
             vis: o.visible,
             keys: Object.keys(o).slice(0, 20).join(","),
@@ -353,7 +352,7 @@ function hookAimLines(game) {
         const pu = P.update;
         P.update = function () {
           const r = pu.apply(this, arguments);
-          aimOutline(this);
+          applyAimVisibility(this);
           return r;
         };
       } // (every beam of that kind, including ones made after this check)
@@ -361,7 +360,7 @@ function hookAimLines(game) {
         continue;
       }
       aimHooked.add(o);
-      aimOutline(o);
+      applyAimVisibility(o);
     }
   }
 }
@@ -716,6 +715,7 @@ export function startMaze() {
       g.fillRect(0, 0, fr.w, fr.h);
       g.globalCompositeOperation = "destination-in";
       g.drawImage(src, fr.x, fr.y, fr.w, fr.h, 0, 0, fr.w, fr.h);
+      g.globalCompositeOperation = "source-over"; // (so an edge drawn on it later sits on top instead of cutting it out)
       return c;
     };
     const withRim = (c, fr, rim) => {
@@ -771,7 +771,7 @@ export function startMaze() {
         b += fd[i + 2];
         n++;
       }
-      const floor = [r / n, g2 / n, b / n];
+      const floor = readFloorTones(fd) || [r / n, g2 / n, b / n]; // (with its dark and light tones, as the game's edges are picked)
       const fH = hx(floor),
         fl = lum(floor),
         paints = [
@@ -817,7 +817,8 @@ export function startMaze() {
         return s / m;
       }; // (a thin line: its colour against every floor pixel it could cross)
       const worst = { mine: 999, laser: 999, bullet: 999 };
-      const det = [];
+      const det = [],
+        beamsNudged = [];
       SG.drawImage(fc, 0, li * cell, cell, cell);
       SG.fillStyle = fl > 0.5 ? "#000" : "#fff";
       SG.fillText((key + (sh ? " " + sh : "")).slice(0, 14), 2, li * cell + 10);
@@ -856,12 +857,14 @@ export function startMaze() {
         const x0 = cell * (1 + pi) * 3;
         SG.drawImage(fc, 0, 0, W, H, x0, li * cell, cell * 3, cell);
         SG.drawImage(mine, x0 + 4, li * cell + (cell - fm.h * 0.8) / 2, fm.w * 0.8, fm.h * 0.8);
-        SG.strokeStyle = p;
+        const beam = readBeamColour(parseInt(p.slice(1), 16), floor.slice(0, 3)); // (as applyAimVisibility shows it)
+        SG.strokeStyle = "#" + beam.toString(16).padStart(6, "0");
         SG.lineWidth = 2;
         SG.beginPath();
         SG.moveTo(x0 + cell * 0.9, li * cell + cell * 0.8);
         SG.lineTo(x0 + cell * 1.9, li * cell + cell * 0.2);
         SG.stroke();
+        beamsNudged.push(beam === parseInt(p.slice(1), 16) ? null : p);
         SG.imageSmoothingEnabled = false;
         SG.drawImage(bul, x0 + cell * 2.1, li * cell + cell / 2 - fb.h * 1.5, fb.w * 3, fb.h * 3);
         SG.imageSmoothingEnabled = true;
@@ -875,6 +878,7 @@ export function startMaze() {
         laser: Math.round(worst.laser),
         bullet: Math.round(worst.bullet),
         det,
+        beamsNudged: beamsNudged.filter(Boolean),
       });
       li++;
     }

@@ -308,12 +308,13 @@ export function bulletOnFloor(hex, floor, thin) {
       : c.map((v) => Math.round(v + (255 - v) * Math.max(0, Math.min(1, (target - bl) / Math.max(0.01, 1 - bl)))));
   return "#" + out.map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, "0")).join("");
 }
-// An edge drawn just inside a bullet's, mine's or homing missile's own shape (so its size never changes), or round an aim
-// line or laser, only where its colour would be hard to see on this floor: under 3:1 lightness contrast and under 30
-// colour difference against the floor's dark, average and light tones alike (the floor from readFloorTones). The colour
-// itself is never changed. White or near-black, whichever stands out more from the floor
-const rimSeen = new WeakMap(); // floor -> colour -> its edge (aim lines ask every frame)
-export function rimFor(hex, floor) {
+// An edge drawn just inside a bullet's, mine's or homing missile's own shape (so its size never changes), only where its
+// colour would be hard to see on this floor: under 3:1 lightness contrast and under 30 colour difference against the
+// floor's dark, average and light tones alike (the floor from readFloorTones). The colour itself is never changed. White
+// or near-black, whichever stands out more from the floor's tone it shows least on. Aim lines and lasers ask with far
+// lower limits (a long line shows at much less) and use the answer only to know which way to nudge their colour
+const rimSeen = new WeakMap(); // floor -> colour -> its edge (aim lines ask every frame, with a floor object of their own)
+export function rimFor(hex, floor, minContrast = 3, minDifference = 30) {
   try {
     if (!floor) {
       return null;
@@ -328,17 +329,55 @@ export function rimFor(hex, floor) {
     }
     const c = [n >> 16, (n >> 8) & 255, n & 255],
       tones = floor.tones || [floor],
-      fl = readLuminance(floor),
-      ratio = (x, y) => (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+      ratio = (x, y) => (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05),
+      readWorstContrast = (edge) => Math.min(...tones.map((t) => ratio(readLuminance(edge), readLuminance(t))));
     const shows =
-      tones.every((t) => ratio(readLuminance(c), readLuminance(t)) >= 3) ||
-      tones.every((t) => readColourDifference(c, t) >= 30);
-    const rim = shows ? null : [ratio(1, fl) >= ratio(readLuminance([11, 13, 18]), fl) ? "#ffffff" : "#0b0d12", 0.95];
+      tones.every((t) => ratio(readLuminance(c), readLuminance(t)) >= minContrast) ||
+      tones.every((t) => readColourDifference(c, t) >= minDifference);
+    const rim = shows
+      ? null
+      : [readWorstContrast([255, 255, 255]) >= readWorstContrast([11, 13, 18]) ? "#ffffff" : "#0b0d12", 0.95];
     seen.set(n, rim);
     return rim;
   } catch {
     return null;
   }
+}
+// A beam's colour, or where it would show less than one 12 shades off the floor does, that colour moved off the floor just
+// far enough to show like one (12 shades or more, lighter or darker, whichever way gets there first, since a strong blue
+// floor can't go any bluer)
+const beamSeen = new WeakMap(); // floor -> colour -> the colour it shows as (beams ask every frame)
+export function readBeamColour(n, floor) {
+  if (!beamSeen.has(floor)) {
+    beamSeen.set(floor, new Map());
+  }
+  const seenColours = beamSeen.get(floor);
+  if (!seenColours.has(n)) {
+    seenColours.set(n, readBeamShift(n, floor));
+  }
+  return seenColours.get(n);
+}
+function readBeamShift(n, floor) {
+  const rim = rimFor("0x" + n.toString(16).padStart(6, "0"), floor, 1.1, 2.5);
+  if (!rim) {
+    return n;
+  }
+  const own = [n >> 16, (n >> 8) & 255, n & 255],
+    signs = rim[0] === "#ffffff" ? [1, -1] : [-1, 1];
+  for (let step = 12; step <= 96; step += 4) {
+    for (const sign of signs) {
+      const seen = own.map((v, i) => {
+        if (sign > 0) {
+          return Math.min(255, Math.max(v, Math.round(floor[i]) + step));
+        }
+        return Math.max(0, Math.min(v, Math.round(floor[i]) - step));
+      });
+      if (readColourDifference(seen, floor) >= 2.5) {
+        return (seen[0] << 16) | (seen[1] << 8) | seen[2];
+      }
+    }
+  }
+  return n;
 }
 // A floor's average colour from its picture's pixels, with its dark and light tones (its darkest and lightest tenth) as
 // .tones, since floors are textured and a shot can cross any part of one

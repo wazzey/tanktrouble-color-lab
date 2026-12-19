@@ -39,6 +39,7 @@ import { SETTINGS, saveSettings } from "./storage.js";
 // (Laika's black turret on Code Rain) they'd vanish, so there they're drawn lighter / darker, like the map's bullets
 export let MAP_FLOOR_NOW = null,
   MAP_SHOT_STYLE = null;
+let mapFloorBase = null; // (the floor's own colours, before the game tints it)
 
 // ---------- Map themes and bullet skins ----------
 export let mapTheme = null,
@@ -495,7 +496,8 @@ export function applyMapTheme(game, key) {
       }
     }
     mapTheme = null;
-    MAP_FLOOR_NOW = stdFloorAvg(game, base);
+    mapFloorBase = stdFloorAvg(game, base);
+    MAP_FLOOR_NOW = mapFloorBase;
     applyDecorShown(game, "");
     queueMicrotask(() => applyMazeTints(game));
     try {
@@ -508,14 +510,16 @@ export function applyMapTheme(game, key) {
   }
   const sheet = buildMapSheet(game, base, key);
   if (!sheet) {
+    applyMapTheme(game, null);
     return;
-  }
+  } // (a map that can't be drawn leaves the game's own maze, not the last round's map over this one)
   base.source = sheet;
   if (base.dirty) {
     base.dirty();
   }
   mapTheme = key;
-  MAP_FLOOR_NOW = sheet.__floor || null;
+  mapFloorBase = sheet.__floor || null;
+  MAP_FLOOR_NOW = mapFloorBase;
   MAP_SHOT_STYLE = sheet.__style || null;
   applyDecorShown(game, key);
   queueMicrotask(() => applyMazeTints(game));
@@ -561,7 +565,8 @@ function applyMazeTints(game) {
     return;
   }
   const T = mapTheme ? mapT(mapTheme) : null,
-    standard = T && T.keepStandard;
+    standard = T && T.keepStandard,
+    floorTintCounts = new Map();
   for (const group of [st.mazeFloorGroup, st.mazeWallGroup]) {
     for (const sprite of group.children) {
       const frame = String(sprite.frameName);
@@ -580,6 +585,39 @@ function applyMazeTints(game) {
       } else {
         sprite.tint = 0x666666;
       }
+      if (frame.startsWith("floor")) {
+        floorTintCounts.set(sprite.tint, (floorTintCounts.get(sprite.tint) || 0) + 1);
+      }
+    }
+  }
+  if (mapFloorBase) {
+    // the floor as it shows, so edges are picked against it (a custom maze's every tile colour, a normal maze's grey)
+    if ([...floorTintCounts.keys()].every((tint) => tint === 0xffffff)) {
+      MAP_FLOOR_NOW = mapFloorBase;
+    } else {
+      const applyTint = (colour, tint) => [
+        (colour[0] * ((tint >> 16) & 255)) / 255,
+        (colour[1] * ((tint >> 8) & 255)) / 255,
+        (colour[2] * (tint & 255)) / 255,
+      ];
+      const shown = [0, 0, 0],
+        tones = [];
+      let tiles = 0;
+      for (const [tint, count] of floorTintCounts) {
+        const tinted = applyTint(mapFloorBase, tint);
+        for (let i = 0; i < 3; i++) {
+          shown[i] += tinted[i] * count;
+        }
+        tiles += count;
+        for (const tone of mapFloorBase.tones || [mapFloorBase]) {
+          tones.push(applyTint(tone, tint));
+        }
+      }
+      for (let i = 0; i < 3; i++) {
+        shown[i] /= tiles;
+      }
+      shown.tones = tones;
+      MAP_FLOOR_NOW = shown;
     }
   }
   if (st.floorTints && st.floorTints !== st.__ttclThemedFloorTints) {
