@@ -686,6 +686,28 @@ export function renderMazeTab() {
       };
       pl.appendChild(b);
     }
+    mzl("🗺 Theme custom mazes:");
+    const cm = document.createElement("div");
+    cm.className = "mzseg";
+    sm.appendChild(cm);
+    for (const [v, t, tip] of [
+      [false, "Off", "Player-made mazes keep their creator's colours and the game's bullets"],
+      [true, "🗺 On", "Color Lab's map covers player-made mazes too"],
+    ]) {
+      const b = document.createElement("button");
+      b.className = "small" + ((SETTINGS.customMazeThemes === true) === v ? "" : " grey");
+      b.textContent = t;
+      b.title = tip;
+      b.onclick = () => {
+        SETTINGS.customMazeThemes = v;
+        saveSettings();
+        try {
+          mapApplyNow();
+        } catch {}
+        renderMazeTab();
+      };
+      cm.appendChild(b);
+    }
     mzl("Light or dark:");
     const sh = document.createElement("div");
     sh.className = "mzseg";

@@ -86,6 +86,7 @@ function gearQuick() {
       SETTINGS.invisible === true,
       SETTINGS.perfMode || "off",
       SETTINGS.plainMaps === true,
+      SETTINGS.customMazeThemes === true,
       SETTINGS.mazePatterns !== false,
       gearVer,
       SETTINGS.updPending || "",
@@ -240,6 +241,21 @@ function gearQuick() {
       saveSettings();
       try {
         mapApplyNow(true);
+      } catch {}
+      try {
+        renderMazeTab();
+      } catch {}
+    },
+  );
+  mk(
+    SETTINGS.customMazeThemes === true ? "🗺 Theme custom mazes: on" : "🗺 Theme custom mazes: off",
+    SETTINGS.customMazeThemes === true,
+    "Theme custom mazes: off = player-made mazes keep their creator's colours and the game's bullets; on = Color Lab's map covers them too",
+    () => {
+      SETTINGS.customMazeThemes = SETTINGS.customMazeThemes !== true;
+      saveSettings();
+      try {
+        mapApplyNow();
       } catch {}
       try {
         renderMazeTab();

@@ -106,6 +106,17 @@ function pickMapTheme() {
   }
   return k;
 }
+function customMazeKept(game) {
+  // a player-made maze keeps its creator's colours and the game's bullets (yours and everyone's) unless "Theme custom mazes" is on
+  if (SETTINGS.customMazeThemes === true) {
+    return false;
+  }
+  const st = game.state.states.Game;
+  if (st && st.maze) {
+    return st.maze.isCustom() === true;
+  }
+  return false;
+}
 export function mapPickNext() {
   // choose the next round's map early, so Laika's tank is dressed for it before the round starts
   const mode = SETTINGS.mapMode || "game";
@@ -486,6 +497,7 @@ export function applyMapTheme(game, key) {
     mapTheme = null;
     MAP_FLOOR_NOW = stdFloorAvg(game, base);
     applyDecorShown(game, "");
+    queueMicrotask(() => applyMazeTints(game));
     try {
       laikaSkinChanged();
     } catch {}
@@ -506,6 +518,7 @@ export function applyMapTheme(game, key) {
   MAP_FLOOR_NOW = sheet.__floor || null;
   MAP_SHOT_STYLE = sheet.__style || null;
   applyDecorShown(game, key);
+  queueMicrotask(() => applyMazeTints(game));
   try {
     laikaSkinChanged();
   } catch {}
@@ -518,6 +531,10 @@ export function mapApplyNow(shadeOnly) {
   }
   const mode = SETTINGS.mapMode || "game";
   mapGameRef = new WeakRef(game);
+  if (customMazeKept(game)) {
+    applyMapTheme(game, null);
+    return;
+  }
   if (!shadeOnly) {
     mapNext = undefined;
   }
@@ -534,6 +551,43 @@ export function mapApplyNow(shadeOnly) {
   } else {
     applyMapTheme(game, mapTheme || pickMapTheme());
   }
+}
+function applyMazeTints(game) {
+  // under a Color Lab map a player-made maze's floors and walls drop the creator's colours for the game's plain ones,
+  // so the map looks exactly as on any other maze (the creator's come back without a map)
+  const st = game.state.states.Game;
+  if (!st || !st.maze || st.maze.isCustom() !== true || !st.mazeFloorGroup || !st.mazeWallGroup) {
+    return;
+  }
+  for (const group of [st.mazeFloorGroup, st.mazeWallGroup]) {
+    for (const sprite of group.children) {
+      const frame = String(sprite.frameName);
+      if (!/^(floor|wall)\d/.test(frame)) {
+        continue;
+      }
+      if (sprite.__ttclCreatorTint === undefined) {
+        sprite.__ttclCreatorTint = sprite.tint;
+      }
+      if (!mapTheme) {
+        sprite.tint = sprite.__ttclCreatorTint;
+      } else if (frame.startsWith("floor")) {
+        sprite.tint = 0xe6e6e6;
+      } else {
+        sprite.tint = 0x666666;
+      }
+    }
+  }
+  if (st.floorTints && st.floorTints !== st.__ttclThemedFloorTints) {
+    st.__ttclCreatorFloorTints = st.floorTints;
+  } // (a new round's own list)
+  if (st.__ttclCreatorFloorTints) {
+    if (mapTheme) {
+      st.__ttclThemedFloorTints = st.__ttclCreatorFloorTints.map((column) => column.map(() => 0xffffff));
+      st.floorTints = st.__ttclThemedFloorTints;
+    } else {
+      st.floorTints = st.__ttclCreatorFloorTints;
+    }
+  } // (the colour of the rubble shots knock off the floor)
 }
 function applyDecorShown(game, key) {
   // decorations already laid this round: only the current map's, and none with plain maps or performance mode.
@@ -588,6 +642,10 @@ function onMazeCreate(group, frame, x, y, first) {
   if (first) {
     mapGameRef = new WeakRef(game);
     mapRoundShade = {};
+    if (customMazeKept(game)) {
+      applyMapTheme(game, null);
+      return;
+    }
     const k = mapNext !== undefined ? mapNext : pickMapTheme();
     mapNext = undefined;
     applyMapTheme(game, k);
@@ -649,6 +707,9 @@ function ownerTurret(id) {
 }
 function bulletSkin(sprite, id, frame) {
   if (!/^(bullet|doubleBarrel|shotgun|gatlingGun|shrapnel|fragBomb)$/.test(frame) || perfOn()) {
+    return;
+  }
+  if (customMazeKept(sprite.game)) {
     return;
   }
   const p = sprite.gameController && sprite.gameController.getProjectile && sprite.gameController.getProjectile(id);
