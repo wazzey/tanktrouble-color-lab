@@ -147,6 +147,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
             }
           : {
               key: m.key,
+              keys: Array.isArray(m.keys) ? m.keys.slice(0, 8) : undefined,
               pids: Array.isArray(m.pids)
                 ? m.pids
                     .map(String)

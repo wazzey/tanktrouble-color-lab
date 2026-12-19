@@ -471,8 +471,8 @@ import { applyVault, readAccountKey, readDetails, readVault } from "./vault.js";
           send(null);
         } else if (d.op === "opic" || d.op === "oinfo") {
           readCopyKey().then((key) => send(key)); // (a Pre-release picture or item: the server gives it to a beta copy, or a copy whose own tank wore it, which it knows by this key)
-        } else if (d.op === "online") {
-          // the copy's key, and its accounts' own keys (proof of the accounts on it, for beta access)
+        } else if (d.op === "online" || d.op === "fblist") {
+          // the copy's key, and its accounts' own keys (proof of the accounts on it, for beta access, and the messages sent as them)
           Promise.all([readCopyKey(), readVault()])
             .then(([key, vault]) =>
               send(

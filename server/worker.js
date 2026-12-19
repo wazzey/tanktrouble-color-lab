@@ -2012,14 +2012,15 @@ async function readTeam(env, pid, now) {
   ).map((row) => ({ pid: row.pid, name: row.name || null, shades: row.shades.split(",").map(Number) }));
   return { ok: true, team: Object.assign({}, team, { members }), used, invites };
 }
-async function feedbackOf(env, kh) {
-  // messages sent with this key, and older ones sent by an account it has proven (so they follow the player to another computer)
+async function feedbackOf(env, kh, accountHashes = []) {
+  // messages sent with this key or the copy's accounts' own keys, and older ones sent by an account it has proven
+  // (so they follow the player to another computer)
   const items =
     (
       await env.DB.prepare(
-        "SELECT f.id, f.who, f.text, f.at FROM feedback f WHERE f.keyhash = ?1 OR f.id IN (SELECT fp.fid FROM feedback_pids fp JOIN verified v ON v.pid = fp.pid WHERE v.keyhash = ?1) ORDER BY f.id DESC LIMIT 50",
+        "SELECT f.id, f.who, f.text, f.at FROM feedback f WHERE f.keyhash = ?1 OR f.keyhash IN (SELECT value FROM json_each(?2)) OR f.id IN (SELECT fp.fid FROM feedback_pids fp JOIN verified v ON v.pid = fp.pid WHERE v.keyhash = ?1) ORDER BY f.id DESC LIMIT 50",
       )
-        .bind(kh)
+        .bind(kh, JSON.stringify(accountHashes))
         .all()
     ).results || [];
   for (const it of items) {
@@ -2030,10 +2031,10 @@ async function feedbackOf(env, kh) {
   return items;
 }
 async function listFeedback(env, req) {
-  // a player's own messages and your replies (by their copy's key, so only they see them)
+  // a player's own messages and your replies (by their copy's key and its accounts' keys, so only they see them)
   let b;
   try {
-    b = JSON.parse((await req.text()).slice(0, 500));
+    b = JSON.parse((await req.text()).slice(0, 1200)); // (its key and up to 8 account keys)
   } catch {
     return json({ error: "bad json" }, 400);
   }
@@ -2071,7 +2072,7 @@ async function listFeedback(env, req) {
       await env.DB.prepare("UPDATE presence SET off = 0 WHERE kh = ? AND off = 1").bind(kh).run();
     }
   } catch {} // (back online clears it)
-  const items = await feedbackOf(env, kh);
+  const items = await feedbackOf(env, kh, await readKeyHashes(b.keys));
   const main = await env.DB.prepare("SELECT pid FROM verified WHERE keyhash = ? ORDER BY at LIMIT 1").bind(kh).first(),
     me = main
       ? ((await env.DB.prepare("SELECT name FROM names WHERE pid = ?").bind(String(main.pid)).first()) || {}).name
