@@ -18,6 +18,11 @@ export const WHATS_NEW = [
   ],
   [
     27,
+    "🔫",
+    "<b>Lasers</b>: a laser or aim line that blends into the floor is now shifted just enough lighter or darker to be seen, with no outline, and every other one shows in its owner's colour exactly. Bullet and mine edges now go by the floor as it really looks, custom mazes' tile colours included",
+  ],
+  [
+    27,
     "📨",
     "<b>Messages</b>: messages sent as one of your accounts now show in your Messages box. They always reached the Color Lab team, they just didn't show for you",
   ],
