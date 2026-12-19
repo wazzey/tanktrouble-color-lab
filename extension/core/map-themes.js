@@ -553,23 +553,28 @@ export function mapApplyNow(shadeOnly) {
   }
 }
 function applyMazeTints(game) {
-  // under a Color Lab map a player-made maze's floors and walls drop the creator's colours for the game's plain ones,
-  // so the map looks exactly as on any other maze (the creator's come back without a map)
+  // the game tints a maze's floors and walls (grey on a normal maze, the creator's colours on a custom one). Under a Color Lab
+  // map they're untinted so the map shows in its own colours, Standard (the game's own pictures) gets the game's grey on
+  // every maze, Christmas ones included, and without a map the game's tints come back
   const st = game.state.states.Game;
-  if (!st || !st.maze || st.maze.isCustom() !== true || !st.mazeFloorGroup || !st.mazeWallGroup) {
+  if (!st || !st.mazeFloorGroup || !st.mazeWallGroup) {
     return;
   }
+  const T = mapTheme ? mapT(mapTheme) : null,
+    standard = T && T.keepStandard;
   for (const group of [st.mazeFloorGroup, st.mazeWallGroup]) {
     for (const sprite of group.children) {
       const frame = String(sprite.frameName);
       if (!/^(floor|wall)\d/.test(frame)) {
         continue;
       }
-      if (sprite.__ttclCreatorTint === undefined) {
-        sprite.__ttclCreatorTint = sprite.tint;
+      if (sprite.__ttclGameTint === undefined) {
+        sprite.__ttclGameTint = sprite.tint;
       }
       if (!mapTheme) {
-        sprite.tint = sprite.__ttclCreatorTint;
+        sprite.tint = sprite.__ttclGameTint;
+      } else if (!standard) {
+        sprite.tint = 0xffffff;
       } else if (frame.startsWith("floor")) {
         sprite.tint = 0xe6e6e6;
       } else {
@@ -578,14 +583,14 @@ function applyMazeTints(game) {
     }
   }
   if (st.floorTints && st.floorTints !== st.__ttclThemedFloorTints) {
-    st.__ttclCreatorFloorTints = st.floorTints;
+    st.__ttclGameFloorTints = st.floorTints;
   } // (a new round's own list)
-  if (st.__ttclCreatorFloorTints) {
+  if (st.__ttclGameFloorTints) {
     if (mapTheme) {
-      st.__ttclThemedFloorTints = st.__ttclCreatorFloorTints.map((column) => column.map(() => 0xffffff));
+      st.__ttclThemedFloorTints = st.__ttclGameFloorTints.map((column) => column.map(() => 0xffffff));
       st.floorTints = st.__ttclThemedFloorTints;
     } else {
-      st.floorTints = st.__ttclCreatorFloorTints;
+      st.floorTints = st.__ttclGameFloorTints;
     }
   } // (the colour of the rubble shots knock off the floor)
 }
