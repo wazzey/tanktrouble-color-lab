@@ -238,7 +238,11 @@ function applyUpdateReady() {
     window.postMessage({ __ttcl: true, dir: "toExt", type: "updateNow" }, "*");
   };
   bar.querySelector("button").onclick = update;
-  document.body.appendChild(bar);
+  if (document.body) {
+    document.body.appendChild(bar);
+  } else {
+    document.addEventListener("DOMContentLoaded", () => document.body.appendChild(bar), { once: true });
+  } // (the note can come in at document_start, before the page has a body)
   setInterval(() => {
     const where = ttWhere();
     bar.style.display = where === "game" ? "none" : "flex";
