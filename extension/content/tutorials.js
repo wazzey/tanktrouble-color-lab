@@ -2,10 +2,25 @@
 // New installs get the tutorial (garage or panel, then the other one if they want). People who already had Color Lab
 // only get "What's new" for the things added since the version they last saw. Progress is saved (tt_tutorial), and
 // the backup copy keeps it through a reinstall. The ? buttons in the panel and the garage replay any of it.
-export const TUT_VER = 26,
-  TUT_LABEL = "v1.5.5";
+export const TUT_VER = 27,
+  TUT_LABEL = "v1.5.6";
 export const WHATS_NEW = [
   // [version, emoji, text] - version 1: the first v2.6 notes, version 2: added since
+  [
+    27,
+    "🗺",
+    "<b>Custom mazes</b>: player-made mazes now keep their creator's colours and the game's own bullets. Turn on \"Theme custom mazes\" (⚙ menu or the Maze tab) to have your Color Lab map cover them fully too",
+  ],
+  [
+    27,
+    "🎨",
+    "<b>Map colours</b>: since TankTrouble's update, Color Lab maps looked darker than they should on normal mazes, and Standard turned white on Christmas mazes. Every map now shows in its real colours on every maze",
+  ],
+  [
+    27,
+    "📨",
+    "<b>Messages</b>: messages sent as one of your accounts now show in your Messages box. They always reached the Color Lab team, they just didn't show for you",
+  ],
   [
     26,
     "↶",
