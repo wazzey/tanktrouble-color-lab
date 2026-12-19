@@ -647,6 +647,9 @@ export function mazePatternTick() {
 export function startMaze() {
   // DEV check: every map (and its light/dark look) against paints close to its floor, measuring how much a mine, a laser and a bullet
   // stand out from the floor under them after Color Lab's changes. window.__ttclMapTest() -> a table; the picture is kept in __ttclMapTestImg
+  if (!DEV_BUILD) {
+    return;
+  } // (the DEV build only, like __ttclDbg)
   window.__ttclMapTest = (opts) => {
     opts = opts || {};
     const game = mazeGame && mazeGame.deref();
