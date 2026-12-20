@@ -88,12 +88,12 @@ export function whatsNew(since) {
   if (!items.length) {
     return;
   }
-  const L = tutLayer();
+  const L = tutLayer(),
+    ver = document.documentElement.dataset.ttclVer; // (this copy's version, set by bridge.js)
   tutCard(
     L,
     "<h3>" +
-      (fresh ? "What's in Color Lab · " : "Update notes · ") +
-      TUT_LABEL +
+      (fresh ? "What's in Color Lab · " + (ver ? "v" + ver : TUT_LABEL) : "Update notes · " + TUT_LABEL) +
       " ✨</h3><ul>" +
       items.map((w) => "<li><span>" + w[1] + "</span><span>" + w[2] + "</span></li>").join("") +
       '</ul><p style="font-size:12px;color:#aaa">The ? buttons in the garage and the panel explain every button and replay the tutorial.</p>',

@@ -301,6 +301,9 @@ function onDataLoaded() {
     hintSeen = true;
     post({ type: "save", items: { tt_seen_hint: true } });
   }
+  if (storageFallback) {
+    return;
+  } // (no tutorial or privacy card until the saved data comes, as the player may have chosen already)
   const go = () => setTimeout(tutAuto, 2500);
   if (document.body) {
     go();

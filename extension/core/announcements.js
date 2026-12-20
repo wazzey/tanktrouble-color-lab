@@ -78,7 +78,7 @@ export async function annShow(a) {
       ".ttclAnn .ah span{flex:1;min-width:0;overflow-wrap:anywhere}.ttclAnn .ah small{font:11px Arial,sans-serif;opacity:.85;white-space:nowrap}.ttclAnn .ah span{font-size:14px}.ttclAnn .at{font:bold 14px Arial,sans-serif;margin:0 0 4px;color:#fff}.ttclAnn .af .lk{margin-right:auto;align-self:center;font:11px Arial,sans-serif;color:#9db8ff;cursor:pointer;text-decoration:underline}.ttclAnn .ax{background:none;border:0;color:#fff;font:bold 16px Arial;cursor:pointer;padding:0 2px;line-height:1}.ttclAnn .ab{max-height:min(30vh,220px);overflow-y:auto;overflow-x:hidden;overflow-wrap:anywhere;padding:7px 10px 4px}" +
       ".ttclAnn .ab ul{margin:4px 0 6px 18px;padding:0}.ttclAnn .ab li{margin:2px 0}.ttclAnn .af{display:flex;gap:6px;justify-content:flex-end;padding:4px 10px 9px}.ttclAnn .af button{font:13px TankTrouble,Arial,sans-serif;border:0;border-radius:5px;padding:3px 10px;cursor:pointer;color:#fff;background:linear-gradient(#427fff,#0014ab)}.ttclAnn .af button.alt{background:linear-gradient(#777,#444)}" +
       ".ttclAnn .tm{position:absolute;left:0;bottom:0;height:3px;background:#3f78ff;width:100%;transform-origin:left;animation:ttclAnnT 30s linear forwards}.ttclAnn:hover .tm{animation-play-state:paused}@keyframes ttclAnnT{to{transform:scaleX(0)}}";
-    document.head.appendChild(st);
+    (document.head || document.documentElement).appendChild(st);
   }
   let wrap = document.getElementById("ttclAnnWrap");
   if (!wrap) {
