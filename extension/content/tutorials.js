@@ -2,10 +2,30 @@
 // New installs get the tutorial (garage or panel, then the other one if they want). People who already had Color Lab
 // only get "What's new" for the things added since the version they last saw. Progress is saved (tt_tutorial), and
 // the backup copy keeps it through a reinstall. The ? buttons in the panel and the garage replay any of it.
-export const TUT_VER = 27,
-  TUT_LABEL = "v1.5.6";
+export const TUT_VER = 28,
+  TUT_LABEL = "v1.5.8";
 export const WHATS_NEW = [
   // [version, emoji, text] - version 1: the first v2.6 notes, version 2: added since
+  [
+    28,
+    "💎",
+    "<b>Themed dimitriums and coins</b> (experimental): in the Maze tab, dimitriums and their glow can take on each map's colour, with coins in the same colour, left gold, or in a second colour picked to go with each map",
+  ],
+  [
+    28,
+    "⚡",
+    "<b>Smoother games</b>: Color Lab now does far less work during rounds, so games stutter much less, round changes and picking a map mid-round no longer freeze the game, and it uses less memory the longer you play",
+  ],
+  [
+    28,
+    "💾",
+    "<b>Saving</b>: game pattern paints save from the panel, the Save button no longer gets stuck on Saving..., Save switches a tank that's off back on, and a slow start can no longer lose your saved looks",
+  ],
+  [
+    28,
+    "🔧",
+    "<b>Fixes</b>: importing a backup keeps the progress you've earned since, your Clutch and Casino runs stay as they are on this computer, Random in View: Real keeps parts you can't get back instead of warning, and Undo keeps a new look's name",
+  ],
   [
     27,
     "🗺",
