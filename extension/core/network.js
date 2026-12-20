@@ -22,7 +22,15 @@ import {
   shareSee,
   shareWatch,
 } from "./look-sharing.js";
-import { PLAYER_COLOR_MAP, mkColour, seenEarly, storageLoaded, warmedIds, whenStorage } from "./storage.js";
+import {
+  PLAYER_COLOR_MAP,
+  mkColour,
+  seenEarly,
+  storageFallback,
+  storageLoaded,
+  warmedIds,
+  whenStorage,
+} from "./storage.js";
 import { achievementCall, attachPendingUnlocks, noteAIs, pendingUnlocks } from "./trophy-counting.js";
 
 export let origFetch;
@@ -287,16 +295,16 @@ export function startNetwork() {
       return p.then(attachPendingUnlocks);
     }
     if (isDetails && !storageLoaded) {
-      return whenStorage().then(() => (storageLoaded && hasOverrides() ? p.then(rewriteDetails) : p));
+      return whenStorage().then(() => {
+        if (!storageLoaded) {
+          applySeenEarly(body);
+        } // (still no saved looks after the wait: this tank is redrawn once they come)
+        return storageLoaded && hasOverrides() ? p.then(rewriteDetails) : p;
+      });
     } // the game asked before your looks arrived: wait for them (tens of ms) so it never shows the real tank first
-    if (isDetails && !storageLoaded) {
-      try {
-        const m = /getPlayerDetails"[^[]*\[\s*"?(\d+)/.exec(body);
-        if (m) {
-          seenEarly.add(m[1]);
-        }
-      } catch {}
-    } // drawn before your saved looks arrived: redrawn once they have
+    if (isDetails && storageFallback) {
+      applySeenEarly(body);
+    } // drawn while running without your saved looks: redrawn once they come
     if (!isAccount && !(isDetails && storageLoaded && hasOverrides())) {
       return p;
     }
@@ -417,4 +425,11 @@ export function startNetwork() {
     };
     add();
   })();
+}
+// A tank the game drew from no saved looks: noted so it's redrawn once they come
+function applySeenEarly(body) {
+  const m = /getPlayerDetails"[^[]*\[\s*"?(\d+)/.exec(body);
+  if (m) {
+    seenEarly.add(m[1]);
+  }
 }

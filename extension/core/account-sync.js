@@ -23,7 +23,7 @@ import {
 // bridge.js sends it with the account's own key (made from the account's details, so it's the same on every computer);
 // this side decides what goes in it, when it goes up, and how it joins what's already here.
 const STAT_KEYS = ["streak", "best", "unlocked", "seen", "dstreak", "dbest", "weapons", "gstreak", "gbest", "h2"];
-const RUN_KEYS = ["streak", "dstreak", "gstreak"]; // (streaks going on right now: this computer's, never the higher)
+export const RUN_KEYS = ["streak", "dstreak", "gstreak"]; // (streaks going on right now: this computer's, never the higher)
 const LOOK_WAIT_MS = 10000,
   STATS_WAIT_MS = 5 * 60000;
 export const backupOn = () => SETTINGS.backup !== false;
@@ -145,7 +145,7 @@ export function readSlice(pid) {
 const isEmpty = (slice) => !slice.look && !Object.keys(slice.stats).length;
 const sigOf = (slice) => JSON.stringify(slice);
 const lookSigOf = (slice) => JSON.stringify(slice.look);
-function getMergedValue(a, b) {
+export function getMergedValue(a, b) {
   // two computers' progress joined: the higher number, both lists, every key
   if (typeof a === "number" && typeof b === "number") {
     return Math.max(a, b);

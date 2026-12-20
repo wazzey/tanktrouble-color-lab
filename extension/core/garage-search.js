@@ -21,7 +21,6 @@ import {
   showVal,
   toCss,
 } from "../content/registries.js";
-import { tutCard, tutLayer } from "../content/tutorials.js";
 import { ASSET_MAP } from "./assets.js";
 import {
   CUSTOM_BOXES,
@@ -67,8 +66,7 @@ import {
   syncActive,
 } from "./storage.js";
 import { setOpen, showTab } from "./tabs.js";
-import { esc } from "./trophy-counting.js";
-import { openHelp, tutClose } from "./tutorial-run.js";
+import { openHelp } from "./tutorial-run.js";
 
 // ---------- Garage search ----------
 // A box next to Real / Color Lab that finds any item or paint in the garage by name, box or key, and puts it on the
@@ -352,7 +350,9 @@ async function garageUndo() {
     if (lab) {
       garageLocal(pid, (look) => {
         for (const key of Object.keys(look)) {
-          delete look[key];
+          if (key !== "name") {
+            delete look[key];
+          }
         }
         Object.assign(look, step.look);
       });
@@ -409,36 +409,48 @@ async function garageRandom() {
   }
   const g = gRnd(),
     pick = (a) => a[Math.floor(Math.random() * a.length)];
+  let parts = g.parts,
+    slots = g.slots,
+    kept = [];
+  const pid = selPid();
+  if (!garageAllOn(pid)) {
+    garageRolling = true;
+    let locked;
+    try {
+      locked = await readLockedParts(pid, g);
+    } finally {
+      garageRolling = false;
+    }
+    if (selPid() !== pid) {
+      return;
+    } // (another tank was picked while checking: its parts weren't checked, so nothing rolls)
+    parts = parts.filter((part) => !locked.parts.includes(part));
+    slots = slots.filter((sl) => !locked.slots.includes(sl));
+    kept = locked.names;
+  } // (Real: a part wearing something you can't get back is locked, never rolled)
   const inBox = (r) => !g.boxes || g.boxes.includes(r.box);
   const paints = GARAGE_INDEX.filter((r) => r.kind === "paint" && inBox(r));
   const jobs = [];
-  if (paints.length && g.parts.length) {
+  if (paints.length && parts.length) {
     const one = pick(paints);
-    for (const part of g.parts) {
+    for (const part of parts) {
       jobs.push([g.same ? one : pick(paints), part]);
     }
   }
-  for (const sl of g.slots) {
+  for (const sl of slots) {
     const items = GARAGE_INDEX.filter((r) => r.kind === "item" && r.slot === sl && inBox(r));
     if (items.length) {
       jobs.push([pick(items)]);
     }
   }
   if (!jobs.length) {
-    return toast("Nothing to pick from: turn on some parts, slots or boxes", true);
+    return toast(
+      kept.length
+        ? "Nothing to roll: " + kept.join(", ") + " can't be got back, so they stay"
+        : "Nothing to pick from: turn on some parts, slots or boxes",
+      true,
+    );
   }
-  if (!garageAllOn(selPid())) {
-    garageRolling = true;
-    let go;
-    try {
-      go = await realRollRisk(selPid(), g);
-    } finally {
-      garageRolling = false;
-    }
-    if (!go) {
-      return;
-    }
-  } // (Real: warn first if something it replaces can't be put back)
   garageRolling = true;
   holdGarageUndo(true);
   let ok = 0;
@@ -453,114 +465,47 @@ async function garageRandom() {
     holdGarageUndo(false);
   }
   garageRedraw();
-  toast(ok ? "🎲 New look" : "Couldn't change the tank", !ok);
+  toast(
+    ok
+      ? "🎲 New look" + (kept.length ? ". Kept " + kept.join(", ") + " (can't be got back)" : "")
+      : "Couldn't change the tank",
+    !ok,
+  );
 }
-// Before 🎲 changes a REAL tank: anything the tank wears now that isn't in your garage (old matte paints, retired or
-// borrowed items) can't be put back once it's replaced. If 🎲 would replace any of those, it asks three times first.
-async function realRollRisk(pid, g) {
+// Before 🎲 changes a REAL tank: a part or item slot wearing something that isn't in your garage (old matte paints,
+// retired or borrowed items) can't be put back once it's replaced, so 🎲 leaves it as it is
+async function readLockedParts(pid, g) {
+  const locked = { parts: [], slots: [], names: [] };
   let d;
   try {
     d = await rpc("getPlayerDetails", [String(pid)]);
   } catch {
-    return true;
-  } // (couldn't check: the game itself would let you)
+    return locked;
+  } // (couldn't check: every change is still checked again before it's sent)
   if (!d) {
-    return true;
+    return locked;
   }
   const owned = new Set(
     GARAGE_INDEX.map((r) =>
       r.kind === "paint" ? "p|" + String(r.value).toLowerCase() : "a|" + r.slot + "|" + String(r.value),
     ),
   );
-  const lost = [];
   for (const part of g.parts) {
     const c = d[part === "treads" ? "treadColour" : part + "Colour"];
     const v = c && c.rawValue != null ? String(c.rawValue) : null;
     if (v && !owned.has("p|" + v.toLowerCase())) {
-      lost.push(
-        "<b>" +
-          part[0].toUpperCase() +
-          part.slice(1) +
-          "</b>: " +
-          esc(
-            isPat(v) || c.type === "image"
-              ? showVal(v) || "a picture paint"
-              : colourName(v) + " #" + v.replace(/^0x/, ""),
-          ),
-      );
+      locked.parts.push(part);
+      locked.names.push(part[0].toUpperCase() + part.slice(1));
     }
   }
   for (const sl of g.slots) {
     const v = String(d[sl + "Accessory"] ?? "0");
     if (v !== "0" && !owned.has("a|" + sl + "|" + v)) {
-      lost.push("<b>" + sl[0].toUpperCase() + sl.slice(1) + " item</b>: " + esc(gameItemName(sl + v)));
+      locked.slots.push(sl);
+      locked.names.push(sl[0].toUpperCase() + sl.slice(1) + " item");
     }
   }
-  if (!lost.length) {
-    return true;
-  }
-  const ask = (title, body, yes, no) =>
-    new Promise((res) => {
-      tutClose();
-      const L = tutLayer();
-      const c = tutCard(
-        L,
-        '<h3 style="background:linear-gradient(#ff5a4a,#a30f0f)">⚠️ ' + title + "</h3>" + body,
-        [
-          [
-            no,
-            "go",
-            () => {
-              tutClose();
-              res(false);
-            },
-          ],
-          [
-            yes,
-            "alt",
-            () => {
-              tutClose();
-              res(true);
-            },
-          ],
-        ],
-        true,
-      );
-      c.style.borderColor = "#e0281a";
-    });
-  const list =
-    '<ul style="margin:6px 0 6px 18px;padding:0;font-size:13px;line-height:1.5">' +
-    lost.map((x) => '<li style="display:list-item">' + x + "</li>").join("") +
-    "</ul>";
-  if (
-    !(await ask(
-      "Risk: you could lose these for good",
-      "<p style=\"font-size:13px;margin:2px 0\">This tank is wearing things that <b>aren't in your garage</b>. If 🎲 replaces them, you <b>can't put them back</b>, and some can't be got any more:</p>" +
-        list +
-        '<p style="font-size:13px;margin:4px 0">Are you sure you want to roll?</p>',
-      "Yes, roll anyway",
-      "Cancel",
-    ))
-  ) {
-    return false;
-  }
-  if (
-    !(await ask(
-      "Are you really sure?",
-      "<p style=\"font-size:13px;margin:2px 0\">Once they're gone, Color Lab and TankTrouble <b>can't give them back</b>. Matte paints, for example, aren't sold any more, and a similar colour (like Onyx instead of Matte Black) isn't the same paint.</p>" +
-        list,
-      "I'm really sure",
-      "Keep my tank",
-    ))
-  ) {
-    return false;
-  }
-  return ask(
-    "Okay, so you want to get rid of them",
-    '<p style="font-size:13px;margin:2px 0">Fine. 🎲 will replace these for good:</p>' + list,
-    "Roll and replace them",
-    "No, stop",
-  );
+  return locked;
 }
 function garageRndPanel(btn) {
   let p = document.getElementById("ttcl-grnd");

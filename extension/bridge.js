@@ -329,10 +329,14 @@ import { applyVault, readAccountKey, readDetails, readVault } from "./vault.js";
       } catch {}
       backup();
     } else if (d.type === "export") {
-      toPage({ type: "exported", data: pick(data) });
+      toPage({ type: "exported", data: data ? pick(data) : null });
     } else if (d.type === "import" && d.items && typeof d.items === "object") {
+      if (!data) {
+        toPage({ type: "imported", ok: false });
+        return;
+      } // (storage isn't read yet, so there's nothing to add the backup to)
       const inc = pick(d.items),
-        cur = data || {},
+        cur = data,
         out = {};
       for (const k of KEYS) {
         if (k in inc || k in cur) {

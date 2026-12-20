@@ -89,7 +89,7 @@ export let storageLoaded = false,
 export let TUTS = null,
   WAS_USER = false; // tutorial progress (tt_tutorial), and whether this browser had Color Lab data before
 
-let storageFallback = false; // started without the bridge's data after waiting 4 s
+export let storageFallback = false; // started without the bridge's data after waiting 4 s
 let storageWait = []; // details requests waiting for your saved looks (a moment at most)
 export const whenStorage = () =>
   storageLoaded

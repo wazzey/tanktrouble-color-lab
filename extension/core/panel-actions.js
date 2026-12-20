@@ -1,5 +1,6 @@
 import { post } from "../content/bridge-messages.js";
 import { partyColours } from "../content/registries.js";
+import { RUN_KEYS, getMergedValue } from "./account-sync.js";
 import { loggedInIds, refreshTanks, removedIds } from "./game-socket.js";
 import { syncGarageButton } from "./garage-search.js";
 import { shareMyLooks } from "./look-sharing.js";
@@ -11,6 +12,7 @@ import {
   COLOR_HISTORY,
   PLAYER_COLOR_MAP,
   SETTINGS,
+  STATS,
   hasLook,
   normEntry,
   presetSig,
@@ -209,6 +211,9 @@ export function startPanelActions() {
   });
   $("exportBtn").onclick = () => {
     exportWait = (data) => {
+      if (!data) {
+        return toast("Your saved looks are still loading, try again in a moment", true);
+      }
       const blob = new Blob(
         [JSON.stringify({ app: "TankTrouble Color Lab", version: 1, saved: new Date().toISOString(), data }, null, 1)],
         { type: "application/json" },
@@ -261,6 +266,15 @@ export function startPanelActions() {
                 toast("Couldn't load that backup", true);
               }
             };
+            if (data.tt_stats && typeof data.tt_stats === "object" && !Array.isArray(data.tt_stats)) {
+              const stats = getMergedValue(STATS, data.tt_stats);
+              for (const k of RUN_KEYS) {
+                stats[k] = Object.assign({}, data.tt_stats[k], STATS[k]);
+              }
+              data.tt_stats = stats;
+            } else {
+              delete data.tt_stats;
+            } // (the backup's progress joined with this computer's, so nothing earned since it is lost, and streaks running here stay)
             post({ type: "import", items: data });
           });
         })

@@ -283,7 +283,18 @@ const SHARE_SENT = {},
 // Proving a tank is yours: the look server picks a small change to the tank's REAL look (one of the paints
 // it already wears on another part, or one item taken off), it's made through the game's own garage, the server sees it on
 // TankTrouble (only the owner can change a tank), and the tank is put straight back - whatever happens.
-export async function proveTank(id) {
+const proofs = new Map(); // tank ID -> the proof running for it, so two at once never undo each other's change
+export function proveTank(id) {
+  const key = String(id);
+  if (!proofs.has(key)) {
+    proofs.set(
+      key,
+      applyProof(id).finally(() => proofs.delete(key)),
+    );
+  }
+  return proofs.get(key);
+}
+async function applyProof(id) {
   // two steps the server watches on TankTrouble: the change, then putting it back
   const ck = () => shareCall({ op: "vcheck", pid: String(id) }).catch(() => null),
     wait = (ms) => new Promise((r) => setTimeout(r, ms));

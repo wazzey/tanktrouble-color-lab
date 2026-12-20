@@ -100,7 +100,7 @@ function readGameColours(here) {
     usedPaints = [],
     out = {};
   for (const teamId of ids) {
-    const team = here.map((id) => TEAMS[id].team).find((entry) => entry && entry.t === teamId);
+    const team = here.map((id) => TEAMS[id] && TEAMS[id].team).find((entry) => entry && entry.t === teamId);
     if (team.p && !usedPaints.includes(team.p)) {
       usedPaints.push(team.p);
       out[teamId] = { paint: team.p };
