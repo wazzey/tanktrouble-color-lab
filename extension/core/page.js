@@ -1,5 +1,5 @@
 import { loadImg } from "../content/images.js";
-import { BULLET_COLOR, MAP_THEMES, SHIELD_COLOR, mapSheets } from "../content/maps.js";
+import { BULLET_COLOR, MAP_THEMES, SHIELD_COLOR } from "../content/maps.js";
 import { CRATE_ATLAS, CRATE_KEYS } from "../content/maps-extra.js";
 import { OBJ_CRATES, objBadge } from "../content/maps-more.js";
 import {
@@ -19,7 +19,7 @@ import {
   pgRgb,
   tabMap,
 } from "../content/page-themes.js";
-import { mapApplyNow, mapNext, mapShade, mapTheme } from "./map-themes.js";
+import { forgetCrateSheets, mapApplyNow, mapNext, mapShade, mapTheme } from "./map-themes.js";
 import { perfOn } from "./maze.js";
 import { root } from "./panel.js";
 import { SETTINGS, storageLoaded } from "./storage.js";
@@ -286,11 +286,7 @@ function cratePic(key) {
           return;
         }
         crateAtlas = im;
-        for (const id in mapSheets) {
-          if (/\|o$/.test(id)) {
-            delete mapSheets[id];
-          }
-        }
+        forgetCrateSheets();
         try {
           mapApplyNow(true);
         } catch {}

@@ -9,15 +9,7 @@ import { loggedInIds } from "./game-socket.js";
 import { colourName, renderGarageMaze } from "./garage-search.js";
 import { laikaDog, laikaSkinChanged, redoLaikaSkin } from "./laika-look.js";
 import { getOverride, shareMyLooks } from "./look-sharing.js";
-import {
-  applyMapTheme,
-  bulletMode,
-  mapApplyNow,
-  mapGameRef,
-  mapTheme,
-  mapsFavsFirst,
-  toggleMapFav,
-} from "./map-themes.js";
+import { bulletMode, mapApplyNow, mapsFavsFirst, toggleMapFav } from "./map-themes.js";
 import { patternSourceFor } from "./maze.js";
 import { onlineUsable } from "./online-boxes.js";
 import { mapT, pageKeyNow, pagePal } from "./page.js";
@@ -312,12 +304,9 @@ export function renderMazeTab() {
     return b;
   };
   const reapply = () => {
-    const g = mapGameRef && mapGameRef.deref();
-    if (g && mapTheme) {
-      try {
-        applyMapTheme(g, mapTheme);
-      } catch {}
-    }
+    try {
+      mapApplyNow(true);
+    } catch {}
   };
   // tanks
   const st = sec("In the maze", "", "tanks");
@@ -759,6 +748,31 @@ export function renderMazeTab() {
         renderMazeTab();
       };
       cs.appendChild(b);
+    }
+    mzl("🧪 Dimitriums and coins (experimental):");
+    const gm = document.createElement("div");
+    gm.className = "mzseg";
+    sm.appendChild(gm);
+    const gms = ["same", "gems", "second"].includes(SETTINGS.themeGems) ? SETTINGS.themeGems : "off";
+    for (const [v, t, tip] of [
+      ["off", "Off", "The game's green dimitriums and gold coins"],
+      ["same", "💎 Same colour", "Dimitriums and coins in the map's colour"],
+      ["gems", "💎 Dimitriums only", "Dimitriums in the map's colour, coins stay gold"],
+      ["second", "💎 Two colours", "Dimitriums in the map's colour, coins in a second colour that goes with it"],
+    ]) {
+      const b = document.createElement("button");
+      b.className = "small" + (gms === v ? "" : " grey");
+      b.textContent = t;
+      b.title = tip;
+      b.onclick = () => {
+        SETTINGS.themeGems = v;
+        saveSettings();
+        try {
+          mapApplyNow(true);
+        } catch {}
+        renderMazeTab();
+      };
+      gm.appendChild(b);
     }
     const mt = tiles(sm),
       pick = mode === "fixed",

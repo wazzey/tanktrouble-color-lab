@@ -96,14 +96,17 @@ const TEXTURED_TANKS = new Set([
   13, 14, 33, 42, 43, 45, 50, 60, 61, 107, 108, 109, 110, 120, 150, 151, 152, 153, 160, 161, 162, 163, 164, 165, 166,
   167,
 ]);
-function mazeSheetFor(game, sprite, parts) {
+function mazeSheetFor(game, sprite, parts, rescan) {
   // see-through paints in a round: 10% with an outline that shows on the floor (light on a dark map, dark on a light one)
   const fl = MAP_FLOOR_NOW || [200, 200, 200],
     ring = (0.3 * fl[0] + 0.59 * fl[1] + 0.11 * fl[2]) / 255 < 0.45 ? "rgba(240,244,255,0.95)" : "rgba(30,30,40,0.9)";
   const baseTex = sprite.__ttclOrigBase || sprite.texture.baseTexture,
     key = (baseTex.uid || 0) + "|" + parts.turret + "|" + parts.base + "|" + parts.treads + "|" + ring;
   if (mazeSheets[key]) {
-    glFresh(game, mazeSheets[key]);
+    mazeSheets[key].__ttclUsed = performance.now();
+    if (rescan) {
+      glFresh(game, mazeSheets[key]);
+    } // (once a second, as checking the graphics card waits for it)
     return mazeSheets[key];
   }
   const srcs = {};
@@ -224,7 +227,9 @@ function mazeSheetFor(game, sprite, parts) {
     sg.clearRect(f.x, f.y, f.width, f.height);
     sg.drawImage(tc, f.x, f.y);
   }
-  return (mazeSheets[key] = PIXI.BaseTexture.fromCanvas(sheet));
+  mazeSheets[key] = PIXI.BaseTexture.fromCanvas(sheet);
+  mazeSheets[key].__ttclUsed = performance.now();
+  return mazeSheets[key];
 }
 function mazeColours(t, id, ov) {
   const sprites = { base: [t], turret: [t.turret], treads: [t.leftTread, t.rightTread] };
@@ -578,14 +583,24 @@ export function mazePatternTick() {
     applyTeamsGone();
     return;
   }
-  try {
-    hookAimLines(game);
-  } catch {}
   if (!window.PIXI || !PIXI.BaseTexture) {
     return;
   }
-  if (!mazeTanks || ++mazeTickN % 5 === 0) {
+  const rescan = !mazeTanks || ++mazeTickN % 5 === 0;
+  if (rescan) {
     // look for tanks once a second; in between only touch the ones found
+    try {
+      hookAimLines(game);
+    } catch {}
+    const now = performance.now();
+    for (const key in mazeSheets) {
+      if (now - mazeSheets[key].__ttclUsed > 60000) {
+        try {
+          mazeSheets[key].destroy();
+        } catch {}
+        delete mazeSheets[key];
+      }
+    } // (a patterned look no tank has worn for a minute is let go, as each is a copy of the game's whole picture sheet, on the graphics card too)
     mazeTanks = [];
     const walk = (o, depth) => {
       if (!o || depth > 6) {
@@ -610,6 +625,11 @@ export function mazePatternTick() {
       const id = String(t.playerId),
         ov = getOverride(id, true);
       if (mapNext !== undefined && isLaika(id)) {
+        for (const part of [t, t.turret, t.leftTread, t.rightTread]) {
+          if (part && part.texture && part.texture.baseTexture.__ttclUsed) {
+            part.texture.baseTexture.__ttclUsed = performance.now();
+          }
+        } // (its patterned look is still shown, so it isn't let go)
         continue;
       } // between rounds: Laika's old tank is left alone, the next one arrives already dressed
       const backer =
@@ -629,7 +649,7 @@ export function mazePatternTick() {
           parts = null;
         }
       } // (Performance mode: patterns in their main colour; Backer Treads and see-through paints stay unless their own Maze tab switches are off)
-      const sheet = parts ? mazeSheetFor(game, t, parts) : null;
+      const sheet = parts ? mazeSheetFor(game, t, parts, rescan) : null;
       mazeSet(t, sheet && parts.base ? sheet : null);
       mazeSet(t.turret, sheet && parts.turret ? sheet : null);
       mazeSet(t.leftTread, sheet && parts.treads ? sheet : null);

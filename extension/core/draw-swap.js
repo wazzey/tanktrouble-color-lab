@@ -255,6 +255,6 @@ export function startDrawSwap() {
         }
       }
     } catch {} // (a picture that can't be swapped is drawn as the game's own)
-    return origDrawImage.call(this, img, ...a);
+    return origDrawImage.apply(this, arguments);
   };
 }

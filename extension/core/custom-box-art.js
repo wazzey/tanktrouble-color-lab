@@ -426,7 +426,7 @@ function drawBackerVariant(img, vr, tiles, patternScale, patternX = 0, patternY 
   });
 }
 let PAINT_ART = null;
-export function getCustomArt(key) {
+export function getCustomArt(key, savedOnly) {
   if (CUSTOM_ART[key]) {
     return Promise.resolve(CUSTOM_ART[key]);
   }
@@ -436,6 +436,13 @@ export function getCustomArt(key) {
   if (savedReq[key]) {
     return savedReq[key];
   }
+  if (savedOnly) {
+    return getAssetMap()
+      .then(() => (PIC_CACHE ? null : picBlobGet(key)))
+      .then(() => (ART_BLOBS[key] instanceof Blob ? artRestore(key) : false))
+      .then(() => CUSTOM_ART[key] || null)
+      .catch(() => null);
+  } // (only a picture saved before, never drawn now)
   return (savedReq[key] = getAssetMap()
     .then(() => (PIC_CACHE ? null : picBlobGet(key)))
     .then(() => (ART_BLOBS[key] instanceof Blob ? artRestore(key) : false))

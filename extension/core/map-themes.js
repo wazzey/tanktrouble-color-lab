@@ -3,6 +3,7 @@ import { loadImg } from "../content/images.js";
 import {
   BULLET_COLOR,
   BULLET_STYLE,
+  COIN_COLOR,
   MAP_THEMES,
   SHIELD_COLOR,
   bulletArt,
@@ -39,7 +40,8 @@ import { SETTINGS, saveSettings } from "./storage.js";
 // (Laika's black turret on Code Rain) they'd vanish, so there they're drawn lighter / darker, like the map's bullets
 export let MAP_FLOOR_NOW = null,
   MAP_SHOT_STYLE = null;
-let mapFloorBase = null; // (the floor's own colours, before the game tints it)
+let mapFloorBase = null, // (the floor's own colours, before the game tints it)
+  mapSheetShown = null; // (the map picture the game is drawing with now)
 
 // ---------- Map themes and bullet skins ----------
 export let mapTheme = null,
@@ -155,12 +157,30 @@ function stdFloorAvg(game, base) {
   }
 } // (the game's own floor: mines, aim lines and bullets are kept visible on it too)
 function buildMapSheet(game, base, key) {
+  let steps = mapSheetSteps(game, base, key),
+    step = steps.next();
+  if (!step.done && mapAhead && step.value === mapAhead.id) {
+    steps = mapAhead.steps;
+    mapAhead = null;
+    step = steps.next();
+  } // (the same picture still being made ahead is finished now, not made twice)
+  while (!step.done) {
+    step = steps.next();
+  }
+  return step.value;
+}
+function* mapSheetSteps(game, base, key) {
+  // the map's picture sheet, one frame of the game's sheet per step (so it can also be made a little at a time)
   const T = mapT(key),
     src = base.__ttclMapOrig || base.source;
   if (!T || !src || !src.width) {
     return null;
   }
   const shots = !!T.bullet && bulletMode() !== "normal",
+    normalShots = bulletMode() === "normal",
+    plain = SETTINGS.plainMaps === true,
+    crates = SETTINGS.crateStyle !== "box" && !perfOn(),
+    gems = ["same", "gems", "second"].includes(SETTINGS.themeGems) ? SETTINGS.themeGems : "off",
     id =
       (src.src || base.uid || 0) +
       "|" +
@@ -172,12 +192,17 @@ function buildMapSheet(game, base, key) {
       "|" +
       (SETTINGS.bulletPatterns !== false) +
       "|" +
-      (SETTINGS.crateStyle !== "box" && !perfOn() ? "o" : "b") +
+      (crates ? "o" : "b") +
       "|" +
-      (SETTINGS.plainMaps === true);
+      plain +
+      "|" +
+      gems;
   if (mapSheets[id]) {
-    return mapSheets[id];
-  }
+    const made = mapSheets[id];
+    delete mapSheets[id];
+    return (mapSheets[id] = made);
+  } // (moved to the end, the most recently used)
+  yield id; // (the settings are read once, above, so a picture made a little at a time matches its id)
   const sheet = document.createElement("canvas");
   sheet.width = src.width;
   sheet.height = src.height;
@@ -195,6 +220,16 @@ function buildMapSheet(game, base, key) {
     draw(g, fr.w, fr.h);
     sg.clearRect(fr.x, fr.y, fr.w, fr.h);
     sg.drawImage(c, fr.x, fr.y);
+    return c;
+  };
+  const tiles = {}; // (floor and space tiles drawn once each, as the game's sheet holds several copies of the same one)
+  const pieceOnce = (fr, name, draw) => {
+    if (tiles[name] && tiles[name].width === fr.w && tiles[name].height === fr.h) {
+      sg.clearRect(fr.x, fr.y, fr.w, fr.h);
+      sg.drawImage(tiles[name], fr.x, fr.y);
+      return;
+    }
+    tiles[name] = piece(fr, draw);
   };
   const padEdges = (fr) => {
     // the game's sheet repeats each floor tile's edge 2px round it, so a tile drawn scaled down has no seam.
@@ -260,6 +295,7 @@ function buildMapSheet(game, base, key) {
     glyphs.push(crateGlyph(src, orig("crate0-" + n), n));
   } // (every weapon the game has a crate for, new ones included)
   for (const f of fd.getFrames()) {
+    yield;
     const n = f.name,
       fr = { x: f.x, y: f.y, w: f.width, h: f.height };
     if (f.rotated) {
@@ -270,8 +306,8 @@ function buildMapSheet(game, base, key) {
       if (m[1] === "0" && T.keepStandard) {
         continue;
       }
-      piece(fr, (g, w, h) => {
-        if (SETTINGS.plainMaps === true) {
+      pieceOnce(fr, "floor" + m[2], (g, w, h) => {
+        if (plain) {
           const [r, gr, b] = floorAvg();
           g.fillStyle = `rgb(${r},${gr},${b})`;
           g.fillRect(0, 0, w, h);
@@ -281,7 +317,7 @@ function buildMapSheet(game, base, key) {
       });
       padEdges(fr);
     } else if (/^space\d+-\d+$/.test(n)) {
-      piece(fr, (g, w, h) => (T.space ? T.space(g, w, h, src, orig) : null));
+      pieceOnce(fr, "space", (g, w, h) => (T.space ? T.space(g, w, h, src, orig) : null));
     } else if (/^(border|wallDecoration)\d+-\d+$/.test(n)) {
       piece(fr, () => {});
     } else if ((m = /^wall(\d+)-\d+$/.exec(n))) {
@@ -293,7 +329,7 @@ function buildMapSheet(game, base, key) {
         g.translate((w - 216) / 2, (h - 16) / 2);
         g.drawImage(wallSym(T, src, orig), 0, 0);
         g.restore();
-        if (SETTINGS.plainMaps === true) {
+        if (plain) {
           // plain walls: one of the wall's own colours, same shape
           const d = g.getImageData(0, 0, w, h).data,
             fl = floorAvg(),
@@ -343,7 +379,7 @@ function buildMapSheet(game, base, key) {
       });
     } else if ((m = /^crate(\d+)-(\d+)$/.exec(n))) {
       const k = +m[2],
-        obj = SETTINGS.crateStyle !== "box" && !perfOn() && OBJ_CRATES[key];
+        obj = crates && OBJ_CRATES[key];
       if (obj) {
         piece(fr, (g) => obj(g, glyphs[k], k, T.shade === "dark"));
       } else {
@@ -362,6 +398,55 @@ function buildMapSheet(game, base, key) {
         g.globalCompositeOperation = "destination-in";
         g.drawImage(src, fr.x, fr.y, fr.w, fr.h, 0, 0, w, h);
         g.globalCompositeOperation = "source-over";
+      });
+    } else if (
+      /^(diamond|diamondGlow|diamondRays|sparkle|gold)$/.test(n) &&
+      gems !== "off" &&
+      key !== "standard" &&
+      !(n === "gold" && gems === "gems")
+    ) {
+      // dimitriums (and coins) in the map's colour, keeping their shading. A dark colour is lifted so they still look bright,
+      // and the glow, rays and sparkle use a lighter shade
+      const coin = n === "gold" && gems === "second";
+      if (coin && !COIN_COLOR[key]) {
+        continue;
+      } // (a map without a coin colour keeps the game's gold coin)
+      const gem = (
+          normHex(coin ? COIN_COLOR[key] : SHIELD_COLOR[key] || BULLET_COLOR[key] || T.bullet[0]) || "0x55d655"
+        ).slice(2),
+        rgb = [0, 2, 4].map((i) => parseInt(gem.slice(i, i + 2), 16)),
+        light = (Math.max(...rgb) + Math.min(...rgb)) / 510,
+        lift = light < 0.45 ? (0.45 - light) / (1 - light) : 0,
+        white = n === "sparkle" ? 0.6 : n === "diamond" || n === "gold" ? lift : lift + (1 - lift) * 0.35,
+        tone = rgb.map((v) => v + (255 - v) * white);
+      piece(fr, (g, w, h) => {
+        g.drawImage(src, fr.x, fr.y, fr.w, fr.h, 0, 0, w, h);
+        const d = g.getImageData(0, 0, w, h),
+          p = d.data;
+        const shown = [];
+        for (let i = 0; i < p.length; i += 4) {
+          if (p[i + 3] > 20) {
+            shown.push((0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2]) / 255);
+          }
+        }
+        shown.sort((x, y) => x - y);
+        // a coin is mostly bright, so its colour sits higher up (only the shine turns white) and its edges go deeper
+        let middle = 0.5;
+        if (shown.length && n === "gold") {
+          middle = shown[Math.floor(shown.length * 0.7)];
+        } else if (shown.length) {
+          middle = shown.reduce((sum, lum) => sum + lum, 0) / shown.length;
+        }
+        const mid = Math.min(0.95, Math.max(0.05, middle)),
+          depth = n === "gold" ? 1.35 : 1;
+        for (let i = 0; i < p.length; i += 4) {
+          const lum = (0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2]) / 255;
+          for (let c = 0; c < 3; c++) {
+            p[i + c] =
+              lum <= mid ? tone[c] * (lum / mid) ** depth : tone[c] + ((255 - tone[c]) * (lum - mid)) / (1 - mid);
+          }
+        }
+        g.putImageData(d, 0, 0);
       });
     } else if (/^(bullet|doubleBarrel|shotgun|gatlingGun|fragBomb)$/.test(n) && shots) {
       const mk = document.createElement("canvas");
@@ -408,7 +493,7 @@ function buildMapSheet(game, base, key) {
         g.drawImage(src, fr.x, fr.y, fr.w, fr.h, 0, 0, w, h);
         g.globalCompositeOperation = "source-over";
       });
-    } else if (/^(bullet|doubleBarrel|shotgun|gatlingGun)$/.test(n) && !shots && bulletMode() === "normal") {
+    } else if (/^(bullet|doubleBarrel|shotgun|gatlingGun)$/.test(n) && !shots && normalShots) {
       const fl = floorAvg(),
         lum = (0.3 * fl[0] + 0.59 * fl[1] + 0.11 * fl[2]) / 255;
       if (lum >= 0.45) {
@@ -425,11 +510,27 @@ function buildMapSheet(game, base, key) {
     sheet.__floor = floorAvg();
   } catch {}
   sheet.__style = shots ? BULLET_STYLE[key] || null : null;
+  const spare = Object.keys(mapSheets).filter((old) => mapSheets[old] !== mapSheetShown && old !== mapAheadId);
+  for (const old of spare.slice(0, Math.max(0, spare.length - 3))) {
+    delete mapSheets[old];
+  } // (the map in use, the next one and the 3 last used are kept, as each is a copy of the game's whole picture sheet)
   return (mapSheets[id] = sheet);
 }
 // The next round's maze picture, made ahead from the game's own sheet and its frame list (made as the round starts, it
 // held the start up), while the page loads and as each next map is picked. The round finds it by the sheet's address
-let gameSheet = null;
+let gameSheet = null,
+  mapSoon = null, // (a map picked mid-round while it's being made)
+  mapAhead = null, // (the next map's picture while it's being made ahead)
+  mapAheadId = null;
+export function forgetCrateSheets() {
+  // the themed crates' pictures have arrived, so map pictures made without them are made again
+  for (const id in mapSheets) {
+    if (/\|o\|/.test(id)) {
+      delete mapSheets[id];
+    }
+  }
+  mapAhead = null;
+}
 export function preloadMapSheet() {
   mapPickNext();
   if (mapNext === undefined) {
@@ -471,13 +572,35 @@ async function readyMapSheet(key) {
     gameSheet = null;
     return;
   } // (tried again next time)
-  (window.requestIdleCallback || setTimeout)(() => {
+  const steps = mapSheetSteps(sheet.game, sheet.base, key),
+    first = steps.next();
+  if (first.done) {
+    return;
+  } // (made already)
+  const ahead = { id: first.value, steps },
+    idle = window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 8 }), 50));
+  mapAhead = ahead;
+  mapAheadId = ahead.id;
+  const step = (dl) => {
+    if (mapAhead !== ahead) {
+      return;
+    } // (finished by the round's start, or another map is being made ahead)
     try {
-      buildMapSheet(sheet.game, sheet.base, key);
+      let next = steps.next();
+      while (!next.done && dl.timeRemaining() > 2) {
+        next = steps.next();
+      }
+      if (!next.done) {
+        idle(step);
+        return;
+      }
     } catch {}
-  });
+    mapAhead = null;
+  }; // (a few frames each idle moment, as made in one go it froze the round's end for up to half a second)
+  idle(step);
 }
 export function applyMapTheme(game, key) {
+  mapSoon = null;
   let base;
   try {
     base = game.cache.getBaseTexture("game");
@@ -496,6 +619,7 @@ export function applyMapTheme(game, key) {
       }
     }
     mapTheme = null;
+    mapSheetShown = null;
     mapFloorBase = stdFloorAvg(game, base);
     MAP_FLOOR_NOW = mapFloorBase;
     applyDecorShown(game, "");
@@ -517,6 +641,7 @@ export function applyMapTheme(game, key) {
   if (base.dirty) {
     base.dirty();
   }
+  mapSheetShown = sheet;
   mapTheme = key;
   mapFloorBase = sheet.__floor || null;
   MAP_FLOOR_NOW = mapFloorBase;
@@ -543,18 +668,65 @@ export function mapApplyNow(shadeOnly) {
     mapNext = undefined;
   }
   if (shadeOnly) {
-    if (mapTheme) {
-      applyMapTheme(game, mapTheme);
+    const k = (mapSoon && mapSoon.key) || mapTheme;
+    if (k) {
+      applyMapThemeSoon(game, k);
     }
     return;
-  } // light / dark switched: the same map, repainted
+  } // light / dark switched: the same map (or the one still being made), repainted
   if (mode === "game" || SETTINGS.perfMode === "game") {
     applyMapTheme(game, null);
   } else if (mode === "fixed") {
-    applyMapTheme(game, MAP_THEMES[SETTINGS.mapFixed] ? SETTINGS.mapFixed : null);
+    applyMapThemeSoon(game, MAP_THEMES[SETTINGS.mapFixed] ? SETTINGS.mapFixed : null);
   } else {
-    applyMapTheme(game, mapTheme || pickMapTheme());
+    applyMapThemeSoon(game, mapTheme || pickMapTheme());
   }
+}
+function applyMapThemeSoon(game, key) {
+  // a map picked mid-round is made a little at a time and shown once it's ready, so picking one doesn't freeze the round
+  let base;
+  try {
+    base = game.cache.getBaseTexture("game");
+  } catch {}
+  if (!key || !base) {
+    applyMapTheme(game, key);
+    return;
+  }
+  let steps = mapSheetSteps(game, base, key);
+  const first = steps.next();
+  if (first.done) {
+    applyMapTheme(game, key);
+    return;
+  } // (made already)
+  if (mapAhead && mapAhead.id === first.value) {
+    steps = mapAhead.steps;
+  } // (the same picture already being made ahead carries on here)
+  mapAhead = { id: first.value, steps }; // (so a round starting meanwhile finishes it rather than starting again)
+  const pick = { key },
+    idle = window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 8 }), 50));
+  mapSoon = pick;
+  const step = (dl) => {
+    if (mapSoon !== pick) {
+      return;
+    } // (another map picked, or a new round's map shown, since)
+    try {
+      let next = steps.next();
+      while (!next.done && dl.timeRemaining() > 2) {
+        next = steps.next();
+      }
+      if (!next.done) {
+        idle(step, { timeout: 200 });
+        return;
+      }
+    } catch {
+      mapSoon = null;
+      mapAhead = null;
+      return;
+    } // (a picture that can't be made leaves the map as it is)
+    mapAhead = null;
+    applyMapTheme(game, key);
+  };
+  idle(step, { timeout: 200 });
 }
 function applyMazeTints(game) {
   // the game tints a maze's floors and walls (grey on a normal maze, the creator's colours on a custom one). Under a Color Lab
@@ -684,11 +856,13 @@ function onMazeCreate(group, frame, x, y, first) {
   }
   if (first) {
     mapGameRef = new WeakRef(game);
-    mapRoundShade = {};
+    const ahead = mapNext !== undefined && mapNext !== mapTheme ? mapRoundShade[mapNext] : undefined;
+    mapRoundShade = ahead ? { [mapNext]: ahead } : {}; // (🎲 Mix keeps the light or dark the next map's picture was made ahead in)
     if (customMazeKept(game)) {
+      mapNext = undefined;
       applyMapTheme(game, null);
       return;
-    }
+    } // (the map picked ahead is let go, so Laika isn't left waiting for it all round)
     const k = mapNext !== undefined ? mapNext : pickMapTheme();
     mapNext = undefined;
     applyMapTheme(game, k);
@@ -986,7 +1160,7 @@ function patchMissiles(obj) {
       const r = ou.apply(this, a);
       try {
         if (this.visible) {
-          shapeShow(this);
+          shapeShowSoon(this);
         }
       } catch {}
       return r;
@@ -1017,12 +1191,21 @@ function patchMines(obj) {
       const r = ou.apply(this, a);
       try {
         if (this.visible) {
-          shapeShow(this);
+          shapeShowSoon(this);
         }
       } catch {}
       return r;
     };
   } // (if the game sets its colour again, it's shifted again)
+}
+function shapeShowSoon(m) {
+  // from the game's update every frame, so the owner's look is looked up again a few times a second, or at once if the game recoloured it
+  const now = performance.now();
+  if (m.tint === m.__ttclTintOut && m.__ttclFloor === MAP_FLOOR_NOW && now - (m.__ttclAsked || 0) < 250) {
+    return;
+  }
+  m.__ttclAsked = now;
+  shapeShow(m);
 }
 function shapeShow(m) {
   // a plain mine or homing missile in its owner's turret colour, kept as it is, with an edge where it would be hard to see
@@ -1052,17 +1235,24 @@ function patchTanks(obj) {
   }
   P.__ttclTanks = true;
   const orig = P.spawn;
+  let spawnTicks = false;
   P.spawn = function (...a) {
     const r = orig.apply(this, a);
     try {
       forgetMazeTanks();
       mazePatternTick();
-      for (const ms of [0, 40, 120]) {
-        setTimeout(() => {
-          forgetMazeTanks();
-          mazePatternTick();
-        }, ms);
-      }
+      if (!spawnTicks) {
+        spawnTicks = true;
+        for (const ms of [0, 40, 120]) {
+          setTimeout(() => {
+            if (ms === 120) {
+              spawnTicks = false;
+            }
+            forgetMazeTanks();
+            mazePatternTick();
+          }, ms);
+        }
+      } // (tanks spawned together share these)
     } catch {}
     return r;
   }; // (again just after: the game tints the tank once its details arrive)

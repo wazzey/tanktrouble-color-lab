@@ -377,14 +377,18 @@ export function renderSettings() {
 }
 // The pattern dots show their main colour first and get their pattern a few at a time when the page is idle, so the
 // settings open straight away instead of drawing every pattern at once
-function applyBoxDotsLater() {
-  if (boxDotBusy) {
+export function applyBoxDotsLater() {
+  if (boxDotBusy || $("paneSet").hidden || !panel.classList.contains("open")) {
     return;
-  }
+  } // (only while Settings is showing, as drawing every box's pattern with the panel shut cost seconds after each load)
   boxDotBusy = true;
   const idle = window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 8 }), 50));
   const step = (dl) => {
-    const until = performance.now() + 6; // (a few ms each time even while the game keeps the page busy)
+    if ($("paneSet").hidden || !panel.classList.contains("open")) {
+      boxDotBusy = false;
+      return;
+    } // (the rest when Settings is next shown)
+    const until = performance.now() + 6; // (a few ms each time)
     try {
       do {
         const job = boxDotLater.shift();
@@ -398,11 +402,11 @@ function applyBoxDotsLater() {
             if (!boxDotTried.has(k)) {
               boxDotTried.add(k);
               boxDotLater.unshift(job);
-              getCustomArt(k)
+              getCustomArt(k, true)
                 .catch(() => null)
-                .then(() => idle(step, { timeout: 20 }));
+                .then(() => idle(step));
               return;
-            } // (its picture drawn first, one at a time: drawing them all at once froze the page for a moment)
+            } // (a picture saved before is restored, one at a time, as drawing new ones here froze the page)
             continue;
           }
           boxDots[k] = paintLabel(t, 30, 30, false).toDataURL();
@@ -413,12 +417,12 @@ function applyBoxDotsLater() {
       boxDotLater.length = 0;
     }
     if (boxDotLater.length) {
-      idle(step, { timeout: 20 });
+      idle(step);
       return;
     }
     boxDotBusy = false;
   };
-  idle(step, { timeout: 20 });
+  idle(step);
 }
 export function applyShown() {
   const vis = (el, on) => {

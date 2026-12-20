@@ -11,7 +11,7 @@ import { $, freePreviewMemory, panel, panelHost, refreshRealLabels, schedulePrev
 import { syncPower } from "./panel-actions.js";
 import { syncDev, syncParty } from "./random.js";
 import { renderList, updateSaveLabel } from "./saved-looks.js";
-import { applyShown, keepOnScreen, renderSettings, syncHelp } from "./settings.js";
+import { applyBoxDotsLater, applyShown, keepOnScreen, renderSettings, syncHelp } from "./settings.js";
 import { STATS, saveStats, whenStorage } from "./storage.js";
 import { renderTeams } from "./teams.js";
 import { TROPHY_ART, getTrophyArt } from "./trophy-art.js";
@@ -37,6 +37,7 @@ export function setOpen(open) {
     syncDev();
     updateSaveLabel();
     applyShown();
+    applyBoxDotsLater();
     loggedInIds().forEach(collectBoxes);
   } else {
     panelHost.remove();
