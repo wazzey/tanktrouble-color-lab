@@ -318,9 +318,12 @@ import { applyVault, readAccountKey, readDetails, readVault } from "./vault.js";
         toPage({ type: "init", data, consent });
       }
     } else if (d.type === "save") {
+      if (!data) {
+        return;
+      } // (storage isn't read yet, so the page has none of its saved data and saving now would overwrite it)
       const items = pick(d.items);
       delete items.tt_migrated;
-      Object.assign(data || (data = {}), items);
+      Object.assign(data, items);
       try {
         chrome.storage.local.set(items);
       } catch {}

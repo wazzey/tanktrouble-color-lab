@@ -1,10 +1,10 @@
 import { post } from "../content/bridge-messages.js";
-import { normVal, partyColours } from "../content/registries.js";
+import { partyColours } from "../content/registries.js";
 import { loggedInIds, refreshTanks, removedIds } from "./game-socket.js";
 import { syncGarageButton } from "./garage-search.js";
 import { shareMyLooks } from "./look-sharing.js";
 import { renderPalette } from "./palette.js";
-import { $, PARTS, formAcc, getForm, panel, panelHost, partRows, setStatus, toast } from "./panel.js";
+import { $, PARTS, formAcc, getForm, panel, panelHost, partRows, readPart, setStatus, toast } from "./panel.js";
 import { clearForm, expanded, renderList, resolveName, updateSaveLabel } from "./saved-looks.js";
 import { uiConfirm } from "./settings.js";
 import {
@@ -27,8 +27,7 @@ export async function saveForm(saveAsNew) {
   const btn = $("save"),
     st = $("saveStatus");
   const bad = PARTS.find(
-    ([k]) =>
-      partRows[k].txt.classList.contains("bad") || (partRows[k].txt.value.trim() && !normVal(partRows[k].txt.value)),
+    ([k]) => partRows[k].txt.classList.contains("bad") || (partRows[k].txt.value.trim() && !readPart(k)),
   );
   if (bad) {
     return setStatus(st, `✗ ${bad[1]} isn't a valid hex or a paint you can use`, "err");
@@ -38,6 +37,7 @@ export async function saveForm(saveAsNew) {
   setStatus(st, "");
   const p = await resolveName();
   btn.disabled = false;
+  btn.textContent = "Save";
   updateSaveLabel();
   if (!p) {
     return setStatus(st, "✗ Couldn't find that tank", "err");
@@ -53,7 +53,7 @@ export async function saveForm(saveAsNew) {
   e.playerName = p.username;
   const cols = { turret: f.turret, base: f.base, treads: f.treads, acc, maze: f.maze };
   const dup = e.presets.find((q) => hasLook(q) && presetSig(q) === presetSig(cols));
-  if (dup && (saveAsNew || dup === e.presets[e.active])) {
+  if (dup && (saveAsNew || (dup === e.presets[e.active] && e.enabled !== false))) {
     updateSaveLabel();
     return setStatus(
       st,

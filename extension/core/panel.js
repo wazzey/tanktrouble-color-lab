@@ -91,7 +91,7 @@ export function getForm() {
     } else if (!row.txt.value.trim() && row.keep) {
       o[k] = row.keep;
     } else {
-      o[k] = normVal(row.txt.value);
+      o[k] = readPart(k);
     }
   });
   const mz = {};
@@ -112,9 +112,15 @@ export const realVal = (field) => {
   }
   return c.type === "numeric" ? normHex(c.numericValue) : "p:" + c.imageValue;
 };
+// The paint setPart put in a part's box while its text is unchanged (two paints can share a name), else the text read back
+export function readPart(k) {
+  const row = partRows[k];
+  return row.val && row.txt.value.trim() === showVal(row.val) ? row.val : normVal(row.txt.value);
+}
 export function setPart(k, v) {
   const n = normVal(v);
   partRows[k].keep = !n && isPat(v) ? v : null; // (a paint this copy doesn't know, like a Pre-release one an ex-tester kept: saved as it is unless the part is changed)
+  partRows[k].val = n;
   partRows[k].txt.value = n ? showVal(n) : "";
   partRows[k].txt.classList.remove("bad");
   paintChip(k);
@@ -124,10 +130,10 @@ export let iconMap = null; // pattern icon URLs, once the asset map has loaded
 const chipAsked = new Set();
 function paintChip(k) {
   const row = partRows[k],
-    v = normVal(row.txt.value) || realVal(row.field);
+    v = readPart(k) || realVal(row.field);
   row.pick.value = toCss(v) || "#808080";
   row.pat.hidden = !isPat(v);
-  row.mz.parentNode.hidden = !(mazeFeature() && isPat(normVal(row.txt.value))); // Pattern in-maze: only for a pattern paint
+  row.mz.parentNode.hidden = !(mazeFeature() && isPat(readPart(k))); // Pattern in-maze: only for a pattern paint
   if (isPat(v)) {
     const u = GX_PAINT[patId(v)] ? gxPaintIcon(patId(v)) : iconMap && iconMap["icon" + patId(v)];
     row.pat.style.background = u ? `url(${lightUrl(u)}) center/cover` : toCss(v);

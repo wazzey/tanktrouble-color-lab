@@ -89,6 +89,7 @@ export let storageLoaded = false,
 export let TUTS = null,
   WAS_USER = false; // tutorial progress (tt_tutorial), and whether this browser had Color Lab data before
 
+let storageFallback = false; // started without the bridge's data after waiting 4 s
 let storageWait = []; // details requests waiting for your saved looks (a moment at most)
 export const whenStorage = () =>
   storageLoaded
@@ -320,7 +321,8 @@ export function startStorage() {
     if (e.source !== window || !d || d.__ttcl !== true || d.dir !== "toPage") {
       return;
     }
-    if (d.type === "init" && !storageLoaded) {
+    if (d.type === "init" && (!storageLoaded || storageFallback)) {
+      storageFallback = false;
       onStorageInit(d.data || {});
       SETTINGS.consent = d.consent; // (the extension's own record of the player's choice, not the page's)
     } else if (d.type === "migrated") {
@@ -334,7 +336,8 @@ export function startStorage() {
   post({ type: "hello" });
   setTimeout(() => {
     if (!storageLoaded) {
+      storageFallback = true;
       onStorageInit(null);
     }
-  }, 4000); // never hang the game if the bridge is missing
+  }, 4000); // never hang the game if the bridge is missing (its data is still applied if it comes later)
 }

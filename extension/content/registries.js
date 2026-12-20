@@ -776,11 +776,15 @@ export function normVal(v) {
   if (m) {
     return PATTERN_AVG[m[1]] ? "p:" + m[1] : null;
   }
-  // Color Lab's own paints show by name in the box ("Nebula", "Code Rain"...), so read the name back too
+  // Color Lab's own paints and the game's patterns show by name in the box ("Nebula", "Gold"...), so read the name back too
   const byName = String(v).trim().toLowerCase(),
     pk = Object.keys(GX_PAINT).find((k) => GX_PAINT[k].name.toLowerCase() === byName);
   if (pk) {
     return "p:" + pk;
+  }
+  const gp = Object.keys(PATTERN_NAMES).find((k) => PATTERN_NAMES[k].toLowerCase() === byName);
+  if (gp && PATTERN_AVG[gp]) {
+    return "p:" + gp;
   }
   return normHex(v);
 }

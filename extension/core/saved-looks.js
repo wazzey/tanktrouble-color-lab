@@ -60,6 +60,7 @@ export function renderList() {
       d.enabled = d.enabled === false;
       saveToStorage();
       renderList();
+      updateSaveLabel();
       applyNow([id], (d.nickname || d.playerName) + (d.enabled ? " on" : " off"));
     };
     const dots = document.createElement("div");
@@ -297,7 +298,7 @@ export function updateSaveLabel() {
     sig = presetSig(f),
     cur = d && d.presets[d.active],
     named = d && d.presets.length > 1 ? " · " + cur.name : "";
-  const same = !!(cur && hasLook(cur) && presetSig(cur) === sig),
+  const same = !!(cur && d.enabled !== false && hasLook(cur) && presetSig(cur) === sig),
     dup = d && d.presets.find((p) => hasLook(p) && presetSig(p) === sig);
   s.textContent = (same ? "✓ Saved" : "Save") + named;
   s.disabled = same;
@@ -371,7 +372,11 @@ export async function resolveName() {
     const data = await lookupByName(n);
     await setResolved(data);
     const saved = PLAYER_COLOR_MAP[resolved.playerId];
-    if (saved && !PARTS.some(([k]) => partRows[k].txt.value.trim())) {
+    if (
+      saved &&
+      !PARTS.some(([k]) => partRows[k].txt.value.trim() || partRows[k].keep) &&
+      !Object.keys(formAcc).length
+    ) {
       setForm(saved);
       schedulePreview();
     }
