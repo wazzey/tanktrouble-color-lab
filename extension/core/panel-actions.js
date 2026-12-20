@@ -1,6 +1,6 @@
 import { post } from "../content/bridge-messages.js";
 import { partyColours } from "../content/registries.js";
-import { RUN_KEYS, getMergedValue } from "./account-sync.js";
+import { H2_RUN_KEYS, RUN_KEYS, getMergedValue } from "./account-sync.js";
 import { loggedInIds, refreshTanks, removedIds } from "./game-socket.js";
 import { syncGarageButton } from "./garage-search.js";
 import { shareMyLooks } from "./look-sharing.js";
@@ -270,6 +270,15 @@ export function startPanelActions() {
               const stats = getMergedValue(STATS, data.tt_stats);
               for (const k of RUN_KEYS) {
                 stats[k] = Object.assign({}, data.tt_stats[k], STATS[k]);
+              }
+              for (const pid of Object.keys(STATS.h2 || {})) {
+                if (stats.h2 && stats.h2[pid]) {
+                  for (const k of H2_RUN_KEYS) {
+                    if (STATS.h2[pid][k] !== undefined) {
+                      stats.h2[pid][k] = STATS.h2[pid][k];
+                    }
+                  }
+                }
               }
               data.tt_stats = stats;
             } else {

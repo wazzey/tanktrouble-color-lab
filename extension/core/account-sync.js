@@ -24,6 +24,7 @@ import {
 // this side decides what goes in it, when it goes up, and how it joins what's already here.
 const STAT_KEYS = ["streak", "best", "unlocked", "seen", "dstreak", "dbest", "weapons", "gstreak", "gbest", "h2"];
 export const RUN_KEYS = ["streak", "dstreak", "gstreak"]; // (streaks going on right now: this computer's, never the higher)
+export const H2_RUN_KEYS = ["clutch", "casino", "alive", "deadRun"]; // (round runs in a tank's achievement progress that start again at 0, kept as this computer's)
 const LOOK_WAIT_MS = 10000,
   STATS_WAIT_MS = 5 * 60000;
 export const backupOn = () => SETTINGS.backup !== false;
@@ -178,6 +179,13 @@ function getMergedSlice(local, remote) {
   for (const k of RUN_KEYS) {
     if (local.stats && local.stats[k] !== undefined) {
       stats[k] = local.stats[k];
+    }
+  }
+  if (local.stats && local.stats.h2 && stats.h2) {
+    for (const k of H2_RUN_KEYS) {
+      if (local.stats.h2[k] !== undefined) {
+        stats.h2[k] = local.stats.h2[k];
+      }
     }
   }
   const out = { v: 1, look: local.look || look, stats };
