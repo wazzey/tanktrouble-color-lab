@@ -9,8 +9,8 @@ import { loggedInIds } from "./game-socket.js";
 import { colourName, renderGarageMaze } from "./garage-search.js";
 import { laikaDog, laikaSkinChanged, redoLaikaSkin } from "./laika-look.js";
 import { getOverride, shareMyLooks } from "./look-sharing.js";
-import { bulletMode, mapApplyNow, mapsFavsFirst, toggleMapFav } from "./map-themes.js";
-import { patternSourceFor } from "./maze.js";
+import { bulletMode, getPickupPics, mapApplyNow, mapsFavsFirst, toggleMapFav } from "./map-themes.js";
+import { patternSourceFor, perfOn } from "./maze.js";
 import { onlineUsable } from "./online-boxes.js";
 import { mapT, pageKeyNow, pagePal } from "./page.js";
 import { $, toast } from "./panel.js";
@@ -60,6 +60,106 @@ export const SET_ITEMS = {
   ],
 };
 // ---------- Maze tab: patterns in the maze, the map and bullets, all in one place ----------
+// your dimitrium and coin at the size they are in a round, grabbed once like the game does it each time you pick a
+// colour, then still (nothing keeps moving behind a round, and in performance mode nothing moves at all)
+function populatePickupPreview(section) {
+  const box = document.createElement("div"),
+    canvases = [],
+    moves = [];
+  box.style.cssText =
+    "position:relative;height:120px;margin:6px 0;border-radius:8px;overflow:hidden;background:#1a1d26 0 0/120px";
+  try {
+    const floor = document.createElement("canvas");
+    floor.width = floor.height = 120;
+    mapT(MAP_THEMES[SETTINGS.mapFixed] ? SETTINGS.mapFixed : "deepsea").floor(floor.getContext("2d"), 0, 120, 120);
+    box.style.backgroundImage = `url("${floor.toDataURL()}")`;
+  } catch {} // (Standard's floor is the game's own, so it keeps the plain background)
+  for (const [names, left, fly] of [
+    [["diamondGlow", "diamondRays", "diamondRays", "diamond", "sparkle"], 30, 40],
+    [["gold", "sparkle"], 70, -40],
+  ]) {
+    const item = document.createElement("div");
+    item.style.cssText = `position:absolute;left:${left}%;top:46px`;
+    names.forEach((name, i) => {
+      const canvas = document.createElement("canvas");
+      canvas.style.cssText = "position:absolute;transform:translate(-50%,-50%)";
+      if (name === "diamondRays") {
+        canvas.style.opacity = 0.7;
+        moves.push(
+          canvas.animate(
+            {
+              transform: [
+                "translate(-50%,-50%) rotate(0deg)",
+                `translate(-50%,-50%) rotate(${i === 1 ? 160 : -110}deg)`,
+              ],
+            },
+            { duration: 4000 },
+          ),
+        );
+      } else if (name === "sparkle") {
+        canvas.style.cssText += ";left:7px;top:-9px";
+        moves.push(
+          canvas.animate(
+            {
+              transform: [
+                "translate(-50%,-50%) scale(0)",
+                "translate(-50%,-50%) scale(1) rotate(90deg)",
+                "translate(-50%,-50%) scale(0) rotate(180deg)",
+              ],
+            },
+            { duration: 1200, iterations: 3 },
+          ),
+        );
+      }
+      item.appendChild(canvas);
+      canvases.push([name, canvas]);
+    });
+    moves.push(
+      item.animate(
+        [
+          { transform: "scale(1)", opacity: 1 },
+          { transform: "scale(1)", opacity: 1, offset: 0.45, easing: "ease" },
+          { transform: "scale(2)", opacity: 1, offset: 0.6 },
+          { transform: "scale(2)", opacity: 1, offset: 0.67, easing: "ease-in" },
+          { transform: `translate(${fly}px,64px) scale(0.5)`, opacity: 1, offset: 0.87 },
+          { transform: `translate(${fly}px,64px) scale(0)`, opacity: 0, offset: 0.88 },
+          { transform: "scale(0)", opacity: 0, offset: 0.93 },
+          { transform: "scale(1)", opacity: 1 },
+        ],
+        { duration: 4000 },
+      ),
+    );
+    box.appendChild(item);
+  }
+  section.appendChild(box);
+  for (const move of moves) {
+    move.cancel();
+  }
+  const applyPreview = async (grabbed) => {
+    const names = grabbed ? ["diamondGlow", "diamondRays", "diamond", "sparkle", "gold"] : ["diamond", "gold"],
+      pics = await getPickupPics(names).catch(() => null); // (only the two main pictures while a colour is dragged, for slow computers)
+    if (!pics) {
+      return;
+    }
+    for (const [name, canvas] of canvases) {
+      if (!pics[name]) {
+        continue;
+      }
+      canvas.width = pics[name].width;
+      canvas.height = pics[name].height;
+      canvas.style.width = canvas.width / 2 + "px";
+      canvas.getContext("2d").drawImage(pics[name], 0, 0);
+    }
+    if (grabbed && !perfOn()) {
+      for (const move of moves) {
+        move.currentTime = 0;
+        move.play();
+      }
+    }
+  };
+  applyPreview(true);
+  return applyPreview;
+}
 export const BULLET_COLS = [
   "0xffffff",
   "0xfff200",
@@ -783,6 +883,8 @@ export function renderMazeTab() {
       const pickers = document.createElement("div");
       pickers.className = "mzpaint";
       sm.appendChild(pickers);
+      const applyPreview = populatePickupPreview(sm);
+      let roundTimer = 0;
       for (const [setting, label] of [
         ["gemColour", "Dimitriums"],
         ["coinColour", "Coins"],
@@ -794,12 +896,17 @@ export function renderMazeTab() {
         picker.className = "bulcol";
         picker.title = label + " in any colour";
         picker.value = "#" + SETTINGS[setting].slice(2);
-        picker.onchange = () => {
+        picker.oninput = () => {
           SETTINGS[setting] = "0x" + picker.value.slice(1);
-          saveSettings();
-          try {
-            mapApplyNow(true);
-          } catch {}
+          applyPreview();
+          clearTimeout(roundTimer);
+          roundTimer = setTimeout(() => {
+            applyPreview(true);
+            saveSettings();
+            try {
+              mapApplyNow(true);
+            } catch {}
+          }, 250); // (the round once you pause, as its whole picture sheet is made again)
         };
         row.appendChild(picker);
         pickers.appendChild(row);

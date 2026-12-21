@@ -408,8 +408,7 @@ function* mapSheetSteps(game, base, key) {
       (key !== "standard" || gems === "own") &&
       !(n === "gold" && gems === "gems")
     ) {
-      // dimitriums (and coins) in the map's colour or your own, keeping their shading. A dark colour is lifted so they still look bright,
-      // and the glow, rays and sparkle use a lighter shade
+      // dimitriums (and coins) in the map's colour or your own
       const coin = n === "gold" && gems === "second";
       if (coin && !COIN_COLOR[key]) {
         continue;
@@ -422,43 +421,7 @@ function* mapSheetSteps(game, base, key) {
       } else {
         colour = SHIELD_COLOR[key] || BULLET_COLOR[key] || T.bullet[0];
       }
-      const gem = (normHex(colour) || "0x55d655").slice(2),
-        rgb = [0, 2, 4].map((i) => parseInt(gem.slice(i, i + 2), 16)),
-        light = (Math.max(...rgb) + Math.min(...rgb)) / 510,
-        lift = light < 0.45 ? (0.45 - light) / (1 - light) : 0,
-        white = n === "sparkle" ? 0.6 : n === "diamond" || n === "gold" ? lift : lift + (1 - lift) * 0.35,
-        silver = light === 1 && (n === "diamond" || n === "gold") ? 0.85 : 1, // (pure white would lose its shading)
-        tone = rgb.map((v) => (v + (255 - v) * white) * silver);
-      const made = piece(fr, (g, w, h) => {
-        g.drawImage(src, fr.x, fr.y, fr.w, fr.h, 0, 0, w, h);
-        const d = g.getImageData(0, 0, w, h),
-          p = d.data;
-        const shown = [];
-        for (let i = 0; i < p.length; i += 4) {
-          if (p[i + 3] > 20) {
-            shown.push((0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2]) / 255);
-          }
-        }
-        shown.sort((x, y) => x - y);
-        // a coin is mostly bright, so its colour sits higher up (only the shine turns white) and its edges go deeper
-        let middle = 0.5;
-        if (shown.length && n === "gold") {
-          middle = shown[Math.floor(shown.length * 0.7)];
-        } else if (shown.length) {
-          middle = shown.reduce((sum, lum) => sum + lum, 0) / shown.length;
-        }
-        const mid = Math.min(0.95, Math.max(0.05, middle)),
-          depth = n === "gold" ? 1.35 : 1;
-        for (let i = 0; i < p.length; i += 4) {
-          const lum = (0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2]) / 255;
-          for (let c = 0; c < 3; c++) {
-            p[i + c] =
-              lum <= mid ? tone[c] * (lum / mid) ** depth : tone[c] + ((255 - tone[c]) * (lum - mid)) / (1 - mid);
-          }
-        }
-        g.putImageData(d, 0, 0);
-      });
-      pickups[n] = made.toDataURL();
+      pickups[n] = piece(fr, (g) => applyPickupTone(g, src, fr, n, colour)).toDataURL();
     } else if (/^(bullet|doubleBarrel|shotgun|gatlingGun|fragBomb)$/.test(n) && shots) {
       const mk = document.createElement("canvas");
       mk.width = fr.w;
@@ -528,6 +491,70 @@ function* mapSheetSteps(game, base, key) {
   } // (the map in use, the next one and the 3 last used are kept, as each is a copy of the game's whole picture sheet)
   return (mapSheets[id] = sheet);
 }
+function applyPickupTone(g, src, fr, name, colour) {
+  // a dimitrium's or coin's picture in a colour, keeping its shading. A dark colour is lifted so it still looks bright,
+  // and the glow, rays and sparkle use a lighter shade
+  const gem = (normHex(colour) || "0x55d655").slice(2),
+    rgb = [0, 2, 4].map((i) => parseInt(gem.slice(i, i + 2), 16)),
+    light = (Math.max(...rgb) + Math.min(...rgb)) / 510,
+    lift = light < 0.45 ? (0.45 - light) / (1 - light) : 0,
+    solid = name === "diamond" || name === "gold",
+    silver = light === 1 && solid ? 0.85 : 1; // (pure white would lose its shading)
+  let white = solid ? lift : lift + (1 - lift) * 0.35;
+  if (name === "sparkle") {
+    white = 0.6;
+  }
+  const tone = rgb.map((v) => (v + (255 - v) * white) * silver);
+  g.drawImage(src, fr.x, fr.y, fr.w, fr.h, 0, 0, fr.w, fr.h);
+  const d = g.getImageData(0, 0, fr.w, fr.h),
+    p = d.data,
+    shown = [];
+  for (let i = 0; i < p.length; i += 4) {
+    if (p[i + 3] > 20) {
+      shown.push((0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2]) / 255);
+    }
+  }
+  shown.sort((x, y) => x - y);
+  // a coin is mostly bright, so its colour sits higher up (only the shine turns white) and its edges go deeper
+  let middle = 0.5;
+  if (shown.length && name === "gold") {
+    middle = shown[Math.floor(shown.length * 0.7)];
+  } else if (shown.length) {
+    middle = shown.reduce((sum, lum) => sum + lum, 0) / shown.length;
+  }
+  const mid = Math.min(0.95, Math.max(0.05, middle)),
+    depth = name === "gold" ? 1.35 : 1;
+  for (let i = 0; i < p.length; i += 4) {
+    const lum = (0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2]) / 255;
+    for (let c = 0; c < 3; c++) {
+      p[i + c] = lum <= mid ? tone[c] * (lum / mid) ** depth : tone[c] + ((255 - tone[c]) * (lum - mid)) / (1 - mid);
+    }
+  }
+  g.putImageData(d, 0, 0);
+}
+export async function getPickupPics(names) {
+  // your own dimitrium and coin, for the Maze tab's preview
+  const sheet = await readGameSheet();
+  if (!sheet) {
+    return null;
+  }
+  const pics = {};
+  for (const name of names) {
+    const frame = mapFrame(sheet.game, name),
+      pic = document.createElement("canvas");
+    pic.width = frame.w;
+    pic.height = frame.h;
+    applyPickupTone(
+      pic.getContext("2d", { willReadFrequently: true }),
+      sheet.base.source,
+      frame,
+      name,
+      name === "gold" ? SETTINGS.coinColour : SETTINGS.gemColour,
+    );
+    pics[name] = pic;
+  }
+  return pics;
+}
 // The next round's maze picture, made ahead from the game's own sheet and its frame list (made as the round starts, it
 // held the start up), while the page loads and as each next map is picked. The round finds it by the sheet's address
 let gameSheet = null,
@@ -549,10 +576,7 @@ export function preloadMapSheet() {
     readyMapSheet(pickMapTheme()).catch(() => {});
   } // (a fixed map, or the page theme's)
 }
-async function readyMapSheet(key) {
-  if (!key) {
-    return;
-  }
+async function readGameSheet() {
   if (!gameSheet) {
     gameSheet = (async () => {
       const map = await getAssetMap();
@@ -582,8 +606,17 @@ async function readyMapSheet(key) {
   const sheet = await gameSheet;
   if (!sheet) {
     gameSheet = null;
-    return;
   } // (tried again next time)
+  return sheet;
+}
+async function readyMapSheet(key) {
+  if (!key) {
+    return;
+  }
+  const sheet = await readGameSheet();
+  if (!sheet) {
+    return;
+  }
   const steps = mapSheetSteps(sheet.game, sheet.base, key),
     first = steps.next();
   if (first.done) {
