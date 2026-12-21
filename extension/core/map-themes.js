@@ -603,7 +603,7 @@ async function readGameSheet() {
       return { game: { cache: { getFrameData: () => frameData } }, base: { source: img } };
     })();
   }
-  const sheet = await gameSheet;
+  const sheet = await gameSheet.catch(() => null);
   if (!sheet) {
     gameSheet = null;
   } // (tried again next time)
@@ -734,7 +734,8 @@ export function watchPickups(st) {
 }
 function applyPickupPop(st, id) {
   // the game skips the flight when it can't find your tank's icon, so the coin or dimitrium pops and fades where it was
-  const name = { 10: "gold", 11: "diamond" }[st.gameController.getCollectible(id).getType()],
+  const collectible = st.gameController.getCollectible(id),
+    name = collectible && { 10: "gold", 11: "diamond" }[collectible.getType()],
     at = name && st._getCollectiblePositionAngleAndScale(id);
   if (!at) {
     return;

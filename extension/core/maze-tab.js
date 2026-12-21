@@ -135,10 +135,13 @@ function populatePickupPreview(section) {
   for (const move of moves) {
     move.cancel();
   }
-  const applyPreview = async (grabbed) => {
+  const applyPreview = async (grabbed, retried) => {
     const names = grabbed ? ["diamondGlow", "diamondRays", "diamond", "sparkle", "gold"] : ["diamond", "gold"],
       pics = await getPickupPics(names).catch(() => null); // (only the two main pictures while a colour is dragged, for slow computers)
     if (!pics) {
+      if (!retried) {
+        setTimeout(() => applyPreview(grabbed, true), 2000);
+      }
       return;
     }
     for (const [name, canvas] of canvases) {
@@ -867,10 +870,6 @@ export function renderMazeTab() {
       b.title = tip;
       b.onclick = () => {
         SETTINGS.themeGems = v;
-        if (v === "own") {
-          SETTINGS.gemColour = SETTINGS.gemColour || "0x3ddc5a";
-          SETTINGS.coinColour = SETTINGS.coinColour || "0xffd400";
-        }
         saveSettings();
         try {
           mapApplyNow(true);

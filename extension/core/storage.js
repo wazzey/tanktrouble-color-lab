@@ -33,6 +33,8 @@ export let SETTINGS = {
   mazePatterns: true,
   showOnline: true,
   showServer: true,
+  gemColour: "0x3ddc5a",
+  coinColour: "0xffd400",
 }; // rndAcc: accessory slots 🎲 also rolls // on = master switch // (Show me as online and Show which server I'm on stay on unless switched off in Settings)
 // Hidden Laika trophies: streak = Laika kills in a row without dying (per tank), unlocked/seen per tank
 export let STATS = {
