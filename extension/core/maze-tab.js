@@ -753,12 +753,13 @@ export function renderMazeTab() {
     const gm = document.createElement("div");
     gm.className = "mzseg";
     sm.appendChild(gm);
-    const gms = ["same", "gems", "second"].includes(SETTINGS.themeGems) ? SETTINGS.themeGems : "off";
+    const gms = ["same", "gems", "second", "own"].includes(SETTINGS.themeGems) ? SETTINGS.themeGems : "off";
     for (const [v, t, tip] of [
       ["off", "Off", "The game's green dimitriums and gold coins"],
       ["same", "💎 Same colour", "Dimitriums and coins in the map's colour"],
       ["gems", "💎 Dimitriums only", "Dimitriums in the map's colour, coins stay gold"],
       ["second", "💎 Two colours", "Dimitriums in the map's colour, coins in a second colour that goes with it"],
+      ["own", "🎨 My colours", "Dimitriums and coins in colours you pick, on every map"],
     ]) {
       const b = document.createElement("button");
       b.className = "small" + (gms === v ? "" : " grey");
@@ -766,6 +767,10 @@ export function renderMazeTab() {
       b.title = tip;
       b.onclick = () => {
         SETTINGS.themeGems = v;
+        if (v === "own") {
+          SETTINGS.gemColour = SETTINGS.gemColour || "0x3ddc5a";
+          SETTINGS.coinColour = SETTINGS.coinColour || "0xffd400";
+        }
         saveSettings();
         try {
           mapApplyNow(true);
@@ -773,6 +778,32 @@ export function renderMazeTab() {
         renderMazeTab();
       };
       gm.appendChild(b);
+    }
+    if (gms === "own") {
+      const pickers = document.createElement("div");
+      pickers.className = "mzpaint";
+      sm.appendChild(pickers);
+      for (const [setting, label] of [
+        ["gemColour", "Dimitriums"],
+        ["coinColour", "Coins"],
+      ]) {
+        const row = document.createElement("label");
+        row.textContent = label + " ";
+        const picker = document.createElement("input");
+        picker.type = "color";
+        picker.className = "bulcol";
+        picker.title = label + " in any colour";
+        picker.value = "#" + SETTINGS[setting].slice(2);
+        picker.onchange = () => {
+          SETTINGS[setting] = "0x" + picker.value.slice(1);
+          saveSettings();
+          try {
+            mapApplyNow(true);
+          } catch {}
+        };
+        row.appendChild(picker);
+        pickers.appendChild(row);
+      }
     }
     const mt = tiles(sm),
       pick = mode === "fixed",

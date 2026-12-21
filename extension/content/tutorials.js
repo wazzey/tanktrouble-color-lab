@@ -8,6 +8,11 @@ export const WHATS_NEW = [
   // [version, emoji, text] - version 1: the first v2.6 notes, version 2: added since
   [
     29,
+    "🎨",
+    "<b>Your own dimitrium and coin colours</b> (experimental): pick any colour for each with My colours in the Maze tab, and it's used on every Color Lab map",
+  ],
+  [
+    29,
     "💎",
     "<b>Grabbing themed dimitriums and coins</b>: they now keep the map's colours, glow and sparkles as they fly to your tank, instead of turning back to green or gold",
   ],

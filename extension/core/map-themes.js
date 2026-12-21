@@ -180,7 +180,8 @@ function* mapSheetSteps(game, base, key) {
     normalShots = bulletMode() === "normal",
     plain = SETTINGS.plainMaps === true,
     crates = SETTINGS.crateStyle !== "box" && !perfOn(),
-    gems = ["same", "gems", "second"].includes(SETTINGS.themeGems) ? SETTINGS.themeGems : "off",
+    gems = ["same", "gems", "second", "own"].includes(SETTINGS.themeGems) ? SETTINGS.themeGems : "off",
+    { gemColour, coinColour } = SETTINGS,
     id =
       (src.src || base.uid || 0) +
       "|" +
@@ -196,7 +197,8 @@ function* mapSheetSteps(game, base, key) {
       "|" +
       plain +
       "|" +
-      gems;
+      gems +
+      (gems === "own" ? "|" + gemColour + "|" + coinColour : "");
   if (mapSheets[id]) {
     const made = mapSheets[id];
     delete mapSheets[id];
@@ -403,18 +405,24 @@ function* mapSheetSteps(game, base, key) {
     } else if (
       /^(diamond|diamondGlow|diamondRays|sparkle|gold)$/.test(n) &&
       gems !== "off" &&
-      key !== "standard" &&
+      (key !== "standard" || gems === "own") &&
       !(n === "gold" && gems === "gems")
     ) {
-      // dimitriums (and coins) in the map's colour, keeping their shading. A dark colour is lifted so they still look bright,
+      // dimitriums (and coins) in the map's colour or your own, keeping their shading. A dark colour is lifted so they still look bright,
       // and the glow, rays and sparkle use a lighter shade
       const coin = n === "gold" && gems === "second";
       if (coin && !COIN_COLOR[key]) {
         continue;
       } // (a map without a coin colour keeps the game's gold coin)
-      const gem = (
-          normHex(coin ? COIN_COLOR[key] : SHIELD_COLOR[key] || BULLET_COLOR[key] || T.bullet[0]) || "0x55d655"
-        ).slice(2),
+      let colour;
+      if (gems === "own") {
+        colour = n === "gold" ? coinColour : gemColour;
+      } else if (coin) {
+        colour = COIN_COLOR[key];
+      } else {
+        colour = SHIELD_COLOR[key] || BULLET_COLOR[key] || T.bullet[0];
+      }
+      const gem = (normHex(colour) || "0x55d655").slice(2),
         rgb = [0, 2, 4].map((i) => parseInt(gem.slice(i, i + 2), 16)),
         light = (Math.max(...rgb) + Math.min(...rgb)) / 510,
         lift = light < 0.45 ? (0.45 - light) / (1 - light) : 0,
