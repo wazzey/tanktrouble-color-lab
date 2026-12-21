@@ -2,10 +2,20 @@
 // New installs get the tutorial (garage or panel, then the other one if they want). People who already had Color Lab
 // only get "What's new" for the things added since the version they last saw. Progress is saved (tt_tutorial), and
 // the backup copy keeps it through a reinstall. The ? buttons in the panel and the garage replay any of it.
-export const TUT_VER = 28,
-  TUT_LABEL = "v1.5.8";
+export const TUT_VER = 29,
+  TUT_LABEL = "v1.5.9";
 export const WHATS_NEW = [
   // [version, emoji, text] - version 1: the first v2.6 notes, version 2: added since
+  [
+    29,
+    "💎",
+    "<b>Grabbing themed dimitriums and coins</b>: they now keep the map's colours, glow and sparkles as they fly to your tank, instead of turning back to green or gold",
+  ],
+  [
+    29,
+    "🔧",
+    "<b>Fixes</b>: the Dimitrium Bone achievement counts dimitriums again, not coins, and a coin or dimitrium you grab always shows something, even when it can't fly to your tank, and Stadium's white dimitrium shows its shape",
+  ],
   [
     28,
     "💎",

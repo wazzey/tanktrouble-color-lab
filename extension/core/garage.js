@@ -35,7 +35,7 @@ import {
   renderGarageSearch,
   syncGarageButton,
 } from "./garage-search.js";
-import { hookMapGroups, mapPickNext } from "./map-themes.js";
+import { hookMapGroups, mapPickNext, watchPickups } from "./map-themes.js";
 import { startMazePatterns } from "./maze.js";
 import { pageBurst, pageTick } from "./page.js";
 import { toast } from "./panel.js";
@@ -298,6 +298,7 @@ export function hookPhaser() {
         // (e.g. fetched by the game before your settings loaded), make it fetch a fresh one.
         if (key === "Game") {
           GAME_STATE = this.states && this.states.Game;
+          watchPickups(GAME_STATE);
           if (this.game) {
             startMazePatterns(this.game);
           }
@@ -639,7 +640,7 @@ let garagePid = null;
 export const noteGaragePid = (id) => {
   garagePid = id;
 };
-// Dimitriums (the game's diamond currency, collectible type 10) picked up in online games: a server
+// Dimitriums (the game's diamond currency, collectible type 11) picked up in online games: a server
 // "collectible destroyed" message (type 8) names who took it; the game still knows what it was at that moment.
 export let GAME_STATE = null;
 

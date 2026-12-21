@@ -137,7 +137,7 @@ Yes. Log in on any computer with Color Lab and your saved looks and achievement 
 All of it is in the [privacy policy](PRIVACY.md), including what the author can see. The server's code is in [`server/`](server), so you can check.
 
 **Something looks wrong or doesn't fit the tank.**
-Tell me on the [forum thread](https://tanktrouble.com/forum?id=475180) or open an [issue](https://github.com/wazzey/tanktrouble-color-lab/issues), ideally with a screenshot.
+Tell me on the [forum thread](https://tanktrouble.com/forum?id=475270) or open an [issue](https://github.com/wazzey/tanktrouble-color-lab/issues), ideally with a screenshot.
 
 <details>
 <summary><b>Known issues</b></summary>
@@ -154,7 +154,7 @@ Tell me on the [forum thread](https://tanktrouble.com/forum?id=475180) or open a
 
 ## For the TankTrouble team
 
-If anything in Color Lab isn't allowed, or you'd like something changed or removed, reply to the [Color Lab thread](https://tanktrouble.com/forum?id=475180) or open an [issue](https://github.com/wazzey/tanktrouble-color-lab/issues) and I'll change it straight away.
+If anything in Color Lab isn't allowed, or you'd like something changed or removed, reply to the [Color Lab thread](https://tanktrouble.com/forum?id=475270) or open an [issue](https://github.com/wazzey/tanktrouble-color-lab/issues) and I'll change it straight away.
 
 ## About
 
@@ -182,11 +182,11 @@ Install [Node](https://nodejs.org) 22+, then `npm ci`. That installs the pinned 
 | `npm run build:dev` | The DEV build: the owner's tools, readable code with source maps, and "(DEV)" in its name. It goes to `DEV_OUT` from `.env` (see `.env.example`) or `dist/dev/`. |
 | `npm run dev`       | The DEV build again on every change.                                                                                                                             |
 | `npm run lint:fix`  | Fixes and formats everything. Run it before every commit.                                                                                                        |
-| `npm run check`     | What CI runs: formatting, lint and the build.                                                                                                                    |
+| `npm run check`     | Everything at once: formatting, lint and the build.                                                                                                              |
 
 Modules only define things when they load. What a feature does at start-up is in its `start…()` function, and `content.js` calls those in a fixed order. The `content/` modules only add items to shared tables and never import from `core/`. Code that only belongs in the owner's build sits behind `DEV_BUILD`, which the build sets to `false` for the public build, so that code isn't in it.
 
-**Releasing:** raise `version` in `extension/manifest.json`, add the notes to "What's new" in `extension/content/tutorials.js`, run `npm run build` and upload the Web Store zip from `dist/` in the Chrome Web Store dashboard. CI checks and builds every push.
+**Releasing:** raise `version` in `extension/manifest.json`, add the notes to "What's new" in `extension/content/tutorials.js`, run `npm run build` and upload the Web Store zip from `dist/` in the Chrome Web Store dashboard.
 
 ## Licence
 

@@ -271,7 +271,8 @@ function* mapSheetSteps(game, base, key) {
     }
     sg.putImageData(d, x0, y0);
   };
-  const orig = (name) => mapFrame(game, name);
+  const orig = (name) => mapFrame(game, name),
+    pickups = {};
   let fav = null;
   const floorAvg = () => {
     if (fav) {
@@ -418,8 +419,9 @@ function* mapSheetSteps(game, base, key) {
         light = (Math.max(...rgb) + Math.min(...rgb)) / 510,
         lift = light < 0.45 ? (0.45 - light) / (1 - light) : 0,
         white = n === "sparkle" ? 0.6 : n === "diamond" || n === "gold" ? lift : lift + (1 - lift) * 0.35,
-        tone = rgb.map((v) => v + (255 - v) * white);
-      piece(fr, (g, w, h) => {
+        silver = light === 1 && (n === "diamond" || n === "gold") ? 0.85 : 1, // (pure white would lose its shading)
+        tone = rgb.map((v) => (v + (255 - v) * white) * silver);
+      const made = piece(fr, (g, w, h) => {
         g.drawImage(src, fr.x, fr.y, fr.w, fr.h, 0, 0, w, h);
         const d = g.getImageData(0, 0, w, h),
           p = d.data;
@@ -448,6 +450,7 @@ function* mapSheetSteps(game, base, key) {
         }
         g.putImageData(d, 0, 0);
       });
+      pickups[n] = made.toDataURL();
     } else if (/^(bullet|doubleBarrel|shotgun|gatlingGun|fragBomb)$/.test(n) && shots) {
       const mk = document.createElement("canvas");
       mk.width = fr.w;
@@ -510,6 +513,7 @@ function* mapSheetSteps(game, base, key) {
     sheet.__floor = floorAvg();
   } catch {}
   sheet.__style = shots ? BULLET_STYLE[key] || null : null;
+  sheet.__pickups = pickups;
   const spare = Object.keys(mapSheets).filter((old) => mapSheets[old] !== mapSheetShown && old !== mapAheadId);
   for (const old of spare.slice(0, Math.max(0, spare.length - 3))) {
     delete mapSheets[old];
@@ -622,6 +626,7 @@ export function applyMapTheme(game, key) {
     mapSheetShown = null;
     mapFloorBase = stdFloorAvg(game, base);
     MAP_FLOOR_NOW = mapFloorBase;
+    applyPickupColours({});
     applyDecorShown(game, "");
     queueMicrotask(() => applyMazeTints(game));
     try {
@@ -646,11 +651,70 @@ export function applyMapTheme(game, key) {
   mapFloorBase = sheet.__floor || null;
   MAP_FLOOR_NOW = mapFloorBase;
   MAP_SHOT_STYLE = sheet.__style || null;
+  applyPickupColours(sheet.__pickups);
   applyDecorShown(game, key);
   queueMicrotask(() => applyMazeTints(game));
   try {
     laikaSkinChanged();
   } catch {}
+}
+let pickupStyle = null;
+function applyPickupColours(pickups) {
+  // a coin or dimitrium you grab flies to your tank as page pictures, which the themed sheet doesn't reach
+  if (!pickupStyle) {
+    pickupStyle = document.createElement("style");
+    document.head.appendChild(pickupStyle);
+  }
+  let css = "";
+  for (const name in pickups) {
+    css += `:is(.goldIcon,.diamondIcon) img[src*="/game/${name}-"]{content:url("${pickups[name]}")}`;
+  }
+  pickupStyle.textContent = css;
+}
+export function watchPickups(st) {
+  if (!st || st.__ttclPickups || typeof st._startCollectibleAnimation !== "function") {
+    return;
+  }
+  st.__ttclPickups = true;
+  const orig = st._startCollectibleAnimation;
+  st._startCollectibleAnimation = function (taken) {
+    const flying = document.querySelectorAll(".goldIcon,.diamondIcon").length,
+      result = orig.call(this, taken);
+    try {
+      if (
+        document.querySelectorAll(".goldIcon,.diamondIcon").length === flying &&
+        loggedInIds().includes(String(taken.getPlayerId()))
+      ) {
+        applyPickupPop(this, taken.getCollectibleId());
+      }
+    } catch {}
+    return result;
+  };
+}
+function applyPickupPop(st, id) {
+  // the game skips the flight when it can't find your tank's icon, so the coin or dimitrium pops and fades where it was
+  const name = { 10: "gold", 11: "diamond" }[st.gameController.getCollectible(id).getType()],
+    at = name && st._getCollectiblePositionAngleAndScale(id);
+  if (!at) {
+    return;
+  }
+  const frame = mapFrame(st.game, name),
+    pop = document.createElement("canvas");
+  pop.width = frame.w;
+  pop.height = frame.h;
+  pop
+    .getContext("2d")
+    .drawImage(st.game.cache.getBaseTexture("game").source, frame.x, frame.y, frame.w, frame.h, 0, 0, frame.w, frame.h);
+  pop.style.cssText = `position:absolute;z-index:10;pointer-events:none;width:${frame.w / 2}px;left:${at.x - frame.w / 4}px;top:${at.y - frame.h / 4}px`;
+  document.body.appendChild(pop);
+  pop.animate(
+    [
+      { transform: `rotate(${at.angle}deg) scale(${at.scale})`, opacity: 1 },
+      { transform: "scale(2)", opacity: 1, offset: 0.6 },
+      { transform: "scale(2)", opacity: 0 },
+    ],
+    { duration: 1000, easing: "ease" },
+  ).onfinish = () => pop.remove();
 }
 export function mapApplyNow(shadeOnly) {
   // a map chosen mid-round shows straight away (one map; the others start with the next round)

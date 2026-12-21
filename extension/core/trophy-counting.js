@@ -67,7 +67,7 @@ export function onCollectibleTaken(collectibleId, playerId) {
     return;
   }
   const col = gc.getCollectible(collectibleId);
-  if (!col || !col.getType || col.getType() !== 10) {
+  if (!col || !col.getType || col.getType() !== 11) {
     return;
   }
   const mine = new Set(loggedInIds()),
