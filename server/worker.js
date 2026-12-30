@@ -363,6 +363,9 @@ async function ensureTables(env) {
   try {
     await env.DB.prepare("ALTER TABLE logged ADD COLUMN idle INTEGER").run();
   } catch {} // (away from the game: tab hidden or no input for a few minutes) // (the TankTrouble server a copy plays on; already there after the first time)
+  try {
+    await env.DB.prepare("ALTER TABLE logged ADD COLUMN keys TEXT").run();
+  } catch {}
   tablesReady = true;
 }
 const CORS = {
@@ -557,7 +560,7 @@ async function publicOnline(env, now) {
   const rows =
     (
       await env.DB.prepare(
-        "SELECT l.kh, COALESCE(NULLIF(l.pids, ''), l.seenpids) AS pids, l.pids AS now, l.srv, l.idle, l.away, l.shsrv, l.wh, l.sat, l.at, p.last FROM logged l JOIN presence p ON p.kh = l.kh WHERE l.shown = 1 AND COALESCE(p.inv, 0) = 0 AND p.last > ? ORDER BY p.last DESC LIMIT 60",
+        "SELECT l.kh, l.keys, COALESCE(NULLIF(l.pids, ''), l.seenpids) AS pids, l.pids AS now, l.srv, l.idle, l.away, l.shsrv, l.wh, l.sat, l.at, p.last FROM logged l JOIN presence p ON p.kh = l.kh WHERE l.shown = 1 AND COALESCE(p.inv, 0) = 0 AND p.last > ? ORDER BY p.last DESC LIMIT 60",
       )
         .bind(now - SEEN_MS)
         .all()
@@ -582,10 +585,11 @@ async function publicOnline(env, now) {
       nm[r.pid] = r;
     }
   }
+  const isOwn = (p, r) => [r.kh, ...(r.keys || "").split(",")].some((hash) => own.has(p + "|" + hash));
   let asked = 0;
   for (const r of rows) {
     for (const p of (r.pids || "").split(",")) {
-      if (own.has(p + "|" + r.kh) && !nm[p] && asked++ < 4) {
+      if (isOwn(p, r) && !nm[p] && asked++ < 4) {
         const d = await rememberName(env, p);
         if (d) {
           nm[p] = { name: d.username, guest: d.guest ? 1 : 0 };
@@ -597,9 +601,7 @@ async function publicOnline(env, now) {
     seen = new Set(),
     list = [];
   for (const r of rows) {
-    const ps = (r.pids || "")
-      .split(",")
-      .filter((p) => p && own.has(p + "|" + r.kh) && nm[p] && !nm[p].guest && !seen.has(p));
+    const ps = (r.pids || "").split(",").filter((p) => p && isOwn(p, r) && nm[p] && !nm[p].guest && !seen.has(p));
     if (!ps.length) {
       continue;
     }
@@ -2066,13 +2068,21 @@ async function listFeedback(env, req) {
   try {
     if (b.off === true) {
       presOff.set(kh, 1);
-      await env.DB.prepare("UPDATE presence SET off = 1, offat = ? WHERE kh = ?").bind(Date.now(), kh).run();
+      presSeen.delete(kh);
+      pubOnline = { at: 0, data: null };
+      await env.DB.prepare("UPDATE presence SET off = 1, offat = ?, last = ? WHERE kh = ?")
+        .bind(Date.now(), Date.now() - ONLINE_MS - 1000, kh)
+        .run(); // (out of the online count straight away)
     } else if (presOff.get(kh) !== 0) {
       presOff.set(kh, 0);
       await env.DB.prepare("UPDATE presence SET off = 0 WHERE kh = ? AND off = 1").bind(kh).run();
     }
   } catch {} // (back online clears it)
-  const items = await feedbackOf(env, kh, await readKeyHashes(b.keys));
+  const accountHashes = await readKeyHashes(b.keys);
+  await env.DB.prepare("UPDATE logged SET keys = ?1 WHERE kh = ?2 AND keys IS NOT ?1")
+    .bind(accountHashes.join(","), kh)
+    .run(); // (a tank with its account's own key still counts as this copy's)
+  const items = await feedbackOf(env, kh, accountHashes);
   const main = await env.DB.prepare("SELECT pid FROM verified WHERE keyhash = ? ORDER BY at LIMIT 1").bind(kh).first(),
     me = main
       ? ((await env.DB.prepare("SELECT name FROM names WHERE pid = ?").bind(String(main.pid)).first()) || {}).name
@@ -2810,7 +2820,8 @@ async function applyLookExpiry(env) {
     return;
   }
   const now = Date.now(),
-    gone = "SELECT pid FROM looks WHERE keyhash NOT IN (SELECT kh FROM presence WHERE last > ?)",
+    gone =
+      "SELECT pid FROM looks WHERE keyhash NOT IN (SELECT kh FROM presence WHERE last > ?1) AND NOT EXISTS (SELECT 1 FROM logged l JOIN presence p ON p.kh = l.kh WHERE p.last > ?1 AND instr(l.keys, looks.keyhash) > 0)",
     { results } = await env.DB.prepare(gone)
       .bind(now - DAY)
       .all();
@@ -3352,7 +3363,12 @@ async function releaseStoreCheck(env) {
   ) {
     return;
   } // (already on the forum)
-  await alert(env, "store", "Color Lab " + tag + " is live on the Chrome Web Store: copies update by themselves");
+  await alertOnce(
+    env,
+    "storelive:" + tag,
+    "store",
+    "Color Lab " + tag + " is live on the Chrome Web Store: copies update by themselves",
+  );
   const lines = [];
   for (const branch of [tag, "main"]) {
     try {
@@ -3393,8 +3409,9 @@ async function releaseStoreCheck(env) {
       "release",
       "Color Lab " +
         tag +
-        " is live on the Chrome Web Store, but its notes weren't found on GitHub, so it's posted without them",
+        " is live on the Chrome Web Store, but its notes weren't found on GitHub, so the forum reply waits until they are there",
     );
+    return;
   }
   const r = { tag_name: tag, name: "", body: lines.join("\n"), html_url: String(env.STORE_URL) };
   await releaseForumPost(env, r);
@@ -5344,7 +5361,6 @@ export default {
         return json({ error: "on hold: the owner of Color Lab will check this copy" }, 403);
       }
       await watchCopy(env, ctx, kh, ih);
-      await touchPresence(env, kh, req);
       const row = await env.DB.prepare("SELECT keyhash, updated, look FROM looks WHERE pid = ?").bind(pid).first();
       const ver = await env.DB.prepare("SELECT keyhash FROM verified WHERE pid = ?").bind(pid).first(),
         mine = !!(ver && ver.keyhash === kh); // (a tank its owner proved is theirs)
